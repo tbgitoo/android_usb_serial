@@ -7,6 +7,7 @@ import java.util.Arrays;
 import java.util.Collections;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class UsbEnumerationJsonTest {
@@ -57,5 +58,13 @@ public class UsbEnumerationJsonTest {
                 root.getJSONArray("devices").getJSONObject(0).getString("path"));
         assertEquals("/dev/bus/usb/001/003",
                 root.getJSONArray("devices").getJSONObject(1).getString("path"));
+    }
+
+    @Test
+    public void compactJson_isSingleLine() {
+        UsbEnumeration enumeration = UsbEnumeration.empty();
+        String compact = UsbEnumerationJson.toJsonCompact(enumeration);
+        assertFalse(compact.contains("\n"));
+        assertTrue(compact.contains("\"schema_version\":1"));
     }
 }

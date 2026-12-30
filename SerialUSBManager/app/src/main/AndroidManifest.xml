@@ -2,9 +2,16 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- A4-T RUN_COMMAND: user grants via App Info → Additional permissions. -->
+    <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
+
     <uses-feature
         android:name="android.hardware.usb.host"
         android:required="true" />
+
+    <queries>
+        <package android:name="com.termux" />
+    </queries>
 
     <application
         android:allowBackup="true"
@@ -25,6 +32,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- A4-T RUN_COMMAND proof of concept (production transport pending). -->
+        <receiver
+            android:name=".experiment.A4tOrderedBroadcastProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.tb.serialusbmanager.experiment.RUN_COMMAND_DELIVERY_PROBE" />
+            </intent-filter>
+        </receiver>
+
     </application>
 
 </manifest>

@@ -1,0 +1,22 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Trigger SerialUSBManager → Termux RUN_COMMAND delivery probe (no Termux config changes).
+set -euo pipefail
+AM="${PREFIX:-/data/data/com.termux/files/usr}/bin/am"
+ACTION="com.tb.serialusbmanager.experiment.RUN_COMMAND_DELIVERY_PROBE"
+RECEIVER="com.tb.serialusbmanager/.experiment.A4tOrderedBroadcastProbeReceiver"
+OBS="${HOME}/.a4t-runcommand-observe-probe001.json"
+rm -f "$OBS"
+"$AM" broadcast -n "$RECEIVER" -a "$ACTION"
+echo "a4t-runcommand-probe: broadcast sent; waiting for observation file..." >&2
+deadline=$((SECONDS + 15))
+while [[ ! -f "$OBS" ]] && [[ $SECONDS -lt $deadline ]]; do
+    sleep 0.5
+done
+if [[ -f "$OBS" ]]; then
+    echo "a4t-runcommand-probe: payload file:" >&2
+    cat "$OBS"
+    rm -f "$OBS"
+    exit 0
+fi
+echo "a4t-runcommand-probe: no observation file (prerequisites likely unmet)" >&2
+exit 2

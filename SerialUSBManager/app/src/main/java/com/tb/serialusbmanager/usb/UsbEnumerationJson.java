@@ -17,6 +17,15 @@ public final class UsbEnumerationJson {
         }
     }
 
+    /** Single-line JSON for ContentProvider / shell transport. */
+    public static String toJsonCompact(UsbEnumeration enumeration) {
+        try {
+            return toJsonObject(enumeration).toString();
+        } catch (JSONException e) {
+            throw new IllegalStateException("Failed to serialize usb_enumeration", e);
+        }
+    }
+
     public static JSONObject toJsonObject(UsbEnumeration enumeration) throws JSONException {
         JSONObject root = new JSONObject();
         root.put("schema_version", enumeration.schemaVersion);
