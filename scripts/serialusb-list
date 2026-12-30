@@ -1,0 +1,132 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Production A4-T: fetch live usb_enumeration v1 from SerialUSBManager via RUN_COMMAND transport.
+set -euo pipefail
+
+readonly TIMEOUT_SEC=10
+readonly RESPONSE_ROOT="${HOME}/.android_usb_serial/responses"
+readonly AM="${PREFIX:-/data/data/com.termux/files/usr}/bin/am"
+readonly ACTION="com.tb.serialusbmanager.transport.USB_METADATA_LIST_REQUEST"
+readonly RECEIVER="com.tb.serialusbmanager/.transport.SerialUsbListRequestReceiver"
+readonly SCHEMA_VERSION=1
+
+EXIT_BROADCAST=10
+EXIT_TIMEOUT=14
+EXIT_MALFORMED=15
+EXIT_SCHEMA=16
+EXIT_OVERSIZED=17
+EXIT_ID_MISMATCH=18
+EXIT_ANDROID_ENUM=12
+EXIT_RECEIVER=13
+EXIT_RUN_COMMAND=11
+
+validate_request_id() {
+    local id="$1"
+    [[ "$id" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$ ]]
+}
+
+generate_uuid_v4() {
+    if [[ -r /proc/sys/kernel/random/uuid ]]; then
+        cat /proc/sys/kernel/random/uuid
+        return 0
+    fi
+    if command -v uuidgen >/dev/null 2>&1; then
+        uuidgen
+        return 0
+    fi
+    echo "serialusb-list: cannot generate UUID (no /proc/sys/kernel/random/uuid or uuidgen)" >&2
+    exit "$EXIT_BROADCAST"
+}
+
+parse_and_emit() {
+    local expected_id="$1"
+    local file="$2"
+    local py
+    for py in python3 python; do
+        if command -v "$py" >/dev/null 2>&1; then
+            "$py" - "$expected_id" "$SCHEMA_VERSION" "$file" <<'PY'
+import json, sys
+expected, schema_v, path = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+with open(path, encoding="utf-8") as f:
+    raw = f.read()
+if len(raw) > 262144:
+    sys.stderr.write("serialusb-list: oversized response\n")
+    sys.exit(17)
+try:
+    root = json.loads(raw)
+except json.JSONDecodeError:
+    sys.stderr.write("serialusb-list: malformed JSON envelope\n")
+    sys.exit(15)
+rid = root.get("request_id")
+if not isinstance(rid, str) or rid.lower() != expected.lower():
+    sys.stderr.write("serialusb-list: request_id mismatch\n")
+    sys.exit(18)
+if root.get("ok") is True:
+    meta = root.get("metadata")
+    if not isinstance(meta, dict):
+        sys.stderr.write("serialusb-list: missing metadata\n")
+        sys.exit(15)
+    if meta.get("schema_version") != schema_v:
+        sys.stderr.write("serialusb-list: unsupported schema_version\n")
+        sys.exit(16)
+    if "devices" not in meta:
+        sys.stderr.write("serialusb-list: missing devices\n")
+        sys.exit(15)
+    sys.stdout.write(json.dumps(meta, separators=(",", ":")))
+    sys.stdout.write("\n")
+    sys.exit(0)
+if root.get("ok") is False:
+    err = root.get("error") or {}
+    code = err.get("code", "unknown")
+    msg = err.get("message", "")
+    sys.stderr.write(f"serialusb-list: android error {code}: {msg}\n")
+    if code == "android_enumeration_failure":
+        sys.exit(12)
+    sys.exit(13)
+sys.stderr.write("serialusb-list: invalid envelope\n")
+sys.exit(15)
+PY
+            return
+        fi
+    done
+    echo "serialusb-list: python required to parse response envelope" >&2
+    exit "$EXIT_MALFORMED"
+}
+
+REQUEST_ID="$(generate_uuid_v4)"
+if ! validate_request_id "$REQUEST_ID"; then
+    echo "serialusb-list: generated invalid request_id" >&2
+    exit "$EXIT_BROADCAST"
+fi
+
+LOWER_ID="$(printf '%s' "$REQUEST_ID" | tr '[:upper:]' '[:lower:]')"
+RESPONSE_FILE="${RESPONSE_ROOT}/${LOWER_ID}.json"
+rm -f "$RESPONSE_FILE"
+
+START_TS="$(date +%s)"
+if ! "$AM" broadcast -n "$RECEIVER" -a "$ACTION" --es "com.tb.serialusbmanager.extra.REQUEST_ID" "$REQUEST_ID" >/dev/null 2>&1; then
+    echo "serialusb-list: broadcast failed" >&2
+    exit "$EXIT_BROADCAST"
+fi
+
+deadline=$((START_TS + TIMEOUT_SEC))
+while [[ ! -f "$RESPONSE_FILE" ]]; do
+    now="$(date +%s)"
+    if [[ "$now" -ge "$deadline" ]]; then
+        echo "serialusb-list: timeout waiting for response" >&2
+        exit "$EXIT_TIMEOUT"
+    fi
+    sleep 0.2
+done
+
+# Reject stale file from before this request
+file_ts="$(stat -c '%Y' "$RESPONSE_FILE" 2>/dev/null || stat -f '%m' "$RESPONSE_FILE")"
+if [[ "$file_ts" -lt "$((START_TS - 1))" ]]; then
+    echo "serialusb-list: stale response file" >&2
+    rm -f "$RESPONSE_FILE"
+    exit "$EXIT_ID_MISMATCH"
+fi
+
+parse_and_emit "$REQUEST_ID" "$RESPONSE_FILE"
+status=$?
+rm -f "$RESPONSE_FILE"
+exit "$status"

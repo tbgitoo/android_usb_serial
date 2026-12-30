@@ -33,12 +33,20 @@
             </intent-filter>
         </activity>
 
-        <!-- A4-T RUN_COMMAND proof of concept (production transport pending). -->
+        <!-- A4-T RUN_COMMAND proof of concept (preserve until production validated). -->
         <receiver
             android:name=".experiment.A4tOrderedBroadcastProbeReceiver"
             android:exported="true">
             <intent-filter>
                 <action android:name="com.tb.serialusbmanager.experiment.RUN_COMMAND_DELIVERY_PROBE" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".transport.SerialUsbListRequestReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.tb.serialusbmanager.transport.USB_METADATA_LIST_REQUEST" />
             </intent-filter>
         </receiver>
 

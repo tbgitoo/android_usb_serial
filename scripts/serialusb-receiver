@@ -1,0 +1,80 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Production A4-T: write RUN_COMMAND_STDIN envelope to private response storage.
+set -euo pipefail
+
+readonly MAX_BYTES=262144
+readonly RESPONSE_ROOT="${HOME}/.android_usb_serial/responses"
+
+REQUEST_ID="${1:?missing request_id}"
+
+validate_request_id() {
+    local id="$1"
+    [[ "$id" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$ ]]
+}
+
+if ! validate_request_id "$REQUEST_ID"; then
+    echo "serialusb-receiver: invalid request_id" >&2
+    exit 1
+fi
+
+PAYLOAD="$(cat)"
+if [[ -z "$PAYLOAD" ]]; then
+    echo "serialusb-receiver: empty stdin" >&2
+    exit 2
+fi
+if (( ${#PAYLOAD} > MAX_BYTES )); then
+    echo "serialusb-receiver: payload exceeds ${MAX_BYTES} bytes" >&2
+    exit 3
+fi
+
+validate_envelope() {
+    local expected="$1"
+    local body="$2"
+    if command -v python3 >/dev/null 2>&1; then
+        printf '%s' "$body" | python3 -c '
+import json, sys
+expected = sys.argv[1]
+try:
+    root = json.loads(sys.stdin.read())
+except json.JSONDecodeError:
+    sys.exit(4)
+rid = root.get("request_id")
+if not isinstance(rid, str) or rid.lower() != expected.lower():
+    sys.exit(5)
+if not isinstance(root.get("ok"), bool):
+    sys.exit(4)
+sys.exit(0)
+' "$expected"
+        return $?
+    fi
+    local eid
+    eid="$(printf '%s' "$body" | sed -n 's/.*"request_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"
+    if [[ -z "$eid" ]]; then return 4; fi
+    if [[ "$(printf '%s' "$eid" | tr '[:upper:]' '[:lower:]')" != "$(printf '%s' "$expected" | tr '[:upper:]' '[:lower:]')" ]]; then
+        return 5
+    fi
+    return 0
+}
+
+if ! validate_envelope "$REQUEST_ID" "$PAYLOAD"; then
+    rc=$?
+    case $rc in
+        4) echo "serialusb-receiver: invalid envelope JSON" >&2 ;;
+        5) echo "serialusb-receiver: request_id mismatch" >&2 ;;
+        *) echo "serialusb-receiver: envelope validation failed" >&2 ;;
+    esac
+    exit "$rc"
+fi
+
+mkdir -p "$RESPONSE_ROOT"
+chmod 700 "$RESPONSE_ROOT"
+
+LOWER_ID="$(printf '%s' "$REQUEST_ID" | tr '[:upper:]' '[:lower:]')"
+FINAL="${RESPONSE_ROOT}/${LOWER_ID}.json"
+TMP="${RESPONSE_ROOT}/.${LOWER_ID}.tmp.$$"
+
+umask 077
+printf '%s' "$PAYLOAD" >"$TMP"
+chmod 600 "$TMP"
+mv -f "$TMP" "$FINAL"
+exit 0
