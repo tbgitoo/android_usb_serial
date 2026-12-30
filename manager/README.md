@@ -1,6 +1,6 @@
-# android_usb_serial manager (A6-A)
+# android_usb_serial manager (A6-A / A6-B)
 
-Native singleton manager process for Termux/Android: **`flock`** on `manager.lock`, informational `manager.pid`, Unix stream `manager.sock`.
+Native singleton manager process for Termux/Android: **`flock`** on `manager.lock`, informational `manager.pid`, Unix stream `manager.sock`, **IPC v1** NDJSON (**PING**, **GET_STATUS**, **LIST_PORTS**).
 
 ## Runtime directory
 
@@ -17,13 +17,22 @@ make clean all
 
 Binary: `bin/android_usb_serial_manager`
 
-## Tests (A6-A integration)
+## Tests
 
 ```bash
-make test
+make test          # A6-A + A6-B integration
+make test-a6a
+make test-a6b
 ```
 
 Uses a temporary directory under `$TMPDIR` or `$HOME` (Termux has no usable `/tmp`).
+
+### IPC v1 client example
+
+```bash
+printf '%s\n' '{"ipc_version":1,"id":"1","method":"PING","params":{}}' \
+  | nc -U "$HOME/.android_usb_serial/run/manager.sock"
+```
 
 ## Run
 

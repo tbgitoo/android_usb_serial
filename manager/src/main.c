@@ -1,11 +1,12 @@
+#include "ipc_server.h"
+#include "ipc_v1.h"
 #include "manager_runtime.h"
 
 #include <errno.h>
-#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 static volatile sig_atomic_t g_stop = 0;
@@ -33,6 +34,8 @@ static int install_handlers(void) {
 int main(int argc, char **argv) {
     (void)argc;
     (void)argv;
+
+    ipc_server_set_start_time(time(NULL));
 
     char run_dir[4096];
     if (manager_resolve_run_dir(run_dir, sizeof(run_dir)) != 0) {
@@ -86,31 +89,12 @@ int main(int argc, char **argv) {
 
     fprintf(stderr, "android_usb_serial manager: ready (pid %d, run_dir %s)\n", (int)getpid(), run_dir);
 
-    while (!g_stop) {
-        struct pollfd pfd;
-        pfd.fd = listen_fd;
-        pfd.events = POLLIN;
-        int pr = poll(&pfd, 1, 500);
-        if (pr < 0) {
-            if (errno == EINTR) {
-                continue;
-            }
-            fprintf(stderr, "android_usb_serial manager: poll error: %s\n", strerror(errno));
-            break;
-        }
-        if (pr == 0) {
-            continue;
-        }
-        if (pfd.revents & POLLIN) {
-            int client = manager_accept_client(listen_fd);
-            if (client >= 0) {
-                /* A6-A: prove socket is operational; IPC v1 handled in A6-B. */
-                close(client);
-            }
-        }
+    if (ipc_server_run(listen_fd, &g_stop) != 0) {
+        fprintf(stderr, "android_usb_serial manager: IPC server error\n");
     }
 
     fprintf(stderr, "android_usb_serial manager: shutting down\n");
+    ipc_server_close_all();
     close(listen_fd);
     manager_cleanup_runtime_files(run_dir);
     close(lock_fd);

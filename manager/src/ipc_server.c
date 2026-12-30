@@ -1,0 +1,291 @@
+#include "ipc_server.h"
+
+#include "ipc_v1.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <time.h>
+#include <unistd.h>
+
+typedef struct {
+    int fd;
+    int active;
+    char read_buf[IPC_MAX_LINE + 2];
+    size_t read_len;
+    char write_buf[IPC_MAX_LINE + 512];
+    size_t write_len;
+    size_t write_off;
+    time_t activity_at;
+    int close_when_drained;
+} client_slot_t;
+
+static client_slot_t g_clients[IPC_MAX_CLIENTS];
+
+static int set_nonblock(int fd) {
+    int flags = fcntl(fd, F_GETFL, 0);
+    if (flags < 0) {
+        return -1;
+    }
+    return fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+}
+
+static void client_reset(client_slot_t *c) {
+    if (c->fd >= 0) {
+        close(c->fd);
+    }
+    memset(c, 0, sizeof(*c));
+    c->fd = -1;
+}
+
+static int client_alloc(int fd) {
+    for (int i = 0; i < IPC_MAX_CLIENTS; i++) {
+        if (!g_clients[i].active) {
+            g_clients[i].active = 1;
+            g_clients[i].fd = fd;
+            g_clients[i].read_len = 0;
+            g_clients[i].activity_at = time(NULL);
+            g_clients[i].close_when_drained = 0;
+            return i;
+        }
+    }
+    return -1;
+}
+
+void ipc_server_close_all(void) {
+    for (int i = 0; i < IPC_MAX_CLIENTS; i++) {
+        if (g_clients[i].active) {
+            client_reset(&g_clients[i]);
+        }
+    }
+}
+
+static void queue_response(client_slot_t *c, const char *data, size_t len, int close_after) {
+    if (len > sizeof(c->write_buf)) {
+        client_reset(c);
+        return;
+    }
+    memcpy(c->write_buf, data, len);
+    c->write_len = len;
+    c->write_off = 0;
+    c->close_when_drained = close_after;
+}
+
+static void handle_complete_line(client_slot_t *c) {
+    char line[IPC_MAX_LINE + 2];
+    memcpy(line, c->read_buf, c->read_len);
+    line[c->read_len] = '\0';
+
+    char out[IPC_MAX_LINE + 512];
+    ipc_request_t req;
+    int close_after = 0;
+    int n;
+
+    if (ipc_parse_request_line(line, c->read_len, &req) != 0) {
+        n = ipc_format_error(out, sizeof(out), IPC_VERSION, "", "invalid_json", "malformed json");
+        close_after = 1;
+    } else {
+        n = ipc_dispatch_client_request(&req, out, sizeof(out), &close_after);
+        if (n < 0) {
+            client_reset(c);
+            return;
+        }
+    }
+    if (n > 0) {
+        queue_response(c, out, (size_t)n, close_after);
+    } else if (close_after) {
+        client_reset(c);
+    }
+    c->read_len = 0;
+    c->activity_at = time(NULL);
+}
+
+static void client_consume_read(client_slot_t *c) {
+    ssize_t nr =
+        read(c->fd, c->read_buf + c->read_len, sizeof(c->read_buf) - c->read_len - 1);
+    if (nr < 0) {
+        if (errno == EAGAIN || errno == EWOULDBLOCK) {
+            return;
+        }
+        client_reset(c);
+        return;
+    }
+    if (nr == 0) {
+        client_reset(c);
+        return;
+    }
+    c->read_len += (size_t)nr;
+    c->activity_at = time(NULL);
+
+    for (;;) {
+        char *nl = memchr(c->read_buf, '\n', c->read_len);
+        if (nl == NULL) {
+            if (c->read_len > IPC_MAX_LINE) {
+                char out[512];
+                int n = ipc_format_error(out, sizeof(out), IPC_VERSION, "", "message_too_large",
+                                         "line exceeds 65536 bytes");
+                queue_response(c, out, (size_t)n, 1);
+                return;
+            }
+            return;
+        }
+        size_t line_len = (size_t)(nl - c->read_buf);
+        if (line_len > IPC_MAX_LINE) {
+            char out[512];
+            int n = ipc_format_error(out, sizeof(out), IPC_VERSION, "", "message_too_large",
+                                     "line exceeds 65536 bytes");
+            queue_response(c, out, (size_t)n, 1);
+            return;
+        }
+        size_t total = c->read_len;
+        size_t rest = total - line_len - 1;
+        c->read_len = line_len;
+        handle_complete_line(c);
+        if (!c->active) {
+            return;
+        }
+        if (rest > 0) {
+            memmove(c->read_buf, nl + 1, rest);
+        }
+        c->read_len = rest;
+    }
+}
+
+static void client_drain_write(client_slot_t *c) {
+    while (c->write_off < c->write_len) {
+        ssize_t nw = write(c->fd, c->write_buf + c->write_off, c->write_len - c->write_off);
+        if (nw < 0) {
+            if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                return;
+            }
+            client_reset(c);
+            return;
+        }
+        c->write_off += (size_t)nw;
+        c->activity_at = time(NULL);
+    }
+    c->write_len = 0;
+    c->write_off = 0;
+    if (c->close_when_drained) {
+        client_reset(c);
+    }
+}
+
+static void accept_one(int listen_fd) {
+    int fd = accept(listen_fd, NULL, NULL);
+    if (fd < 0) {
+        return;
+    }
+    if (set_nonblock(fd) != 0) {
+        close(fd);
+        return;
+    }
+    if (client_alloc(fd) < 0) {
+        close(fd);
+    }
+}
+
+static void check_timeouts(void) {
+    time_t now = time(NULL);
+    for (int i = 0; i < IPC_MAX_CLIENTS; i++) {
+        client_slot_t *c = &g_clients[i];
+        if (!c->active) {
+            continue;
+        }
+        if (c->write_len > 0) {
+            continue;
+        }
+        if (c->read_len > 0 && (now - c->activity_at) >= IPC_REQUEST_TIMEOUT_SEC) {
+            char out[512];
+            int n = ipc_format_error(out, sizeof(out), IPC_VERSION, "", "timeout",
+                                     "request handling timed out");
+            queue_response(c, out, (size_t)n, 1);
+        }
+    }
+}
+
+int ipc_server_run(int listen_fd, volatile const sig_atomic_t *stop) {
+    if (set_nonblock(listen_fd) != 0) {
+        return -1;
+    }
+
+    for (;;) {
+        if (*stop) {
+            break;
+        }
+
+        struct pollfd pfds[IPC_MAX_CLIENTS + 1];
+        int slot_index[IPC_MAX_CLIENTS + 1];
+        int nfds = 0;
+        slot_index[nfds] = -1;
+        pfds[nfds].fd = listen_fd;
+        pfds[nfds].events = POLLIN;
+        nfds++;
+        for (int i = 0; i < IPC_MAX_CLIENTS; i++) {
+            if (!g_clients[i].active || g_clients[i].fd < 0) {
+                continue;
+            }
+            short ev = 0;
+            if (g_clients[i].write_len > g_clients[i].write_off) {
+                ev |= POLLOUT;
+            }
+            if (g_clients[i].write_len == g_clients[i].write_off && !g_clients[i].close_when_drained) {
+                ev |= POLLIN;
+            }
+            if (ev == 0) {
+                if (g_clients[i].close_when_drained) {
+                    client_reset(&g_clients[i]);
+                }
+                continue;
+            }
+            slot_index[nfds] = i;
+            pfds[nfds].fd = g_clients[i].fd;
+            pfds[nfds].events = ev;
+            nfds++;
+        }
+
+        int pr = poll(pfds, (nfds_t)nfds, 500);
+        if (pr < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return -1;
+        }
+        check_timeouts();
+        if (pr == 0) {
+            continue;
+        }
+        for (int idx = 0; idx < nfds; idx++) {
+            if (pfds[idx].revents == 0) {
+                continue;
+            }
+            if (slot_index[idx] < 0) {
+                if (pfds[idx].revents & POLLIN) {
+                    accept_one(listen_fd);
+                }
+                continue;
+            }
+            int i = slot_index[idx];
+            client_slot_t *c = &g_clients[i];
+            if (!c->active) {
+                continue;
+            }
+            if (pfds[idx].revents & (POLLERR | POLLHUP | POLLNVAL)) {
+                client_reset(c);
+                continue;
+            }
+            if (pfds[idx].revents & POLLOUT) {
+                client_drain_write(c);
+            }
+            if (c->active && (pfds[idx].revents & POLLIN)) {
+                client_consume_read(c);
+            }
+        }
+    }
+    ipc_server_close_all();
+    return 0;
+}
