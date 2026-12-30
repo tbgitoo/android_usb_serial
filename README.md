@@ -12,7 +12,8 @@ Point of departure for Termux-serial-tty: https://github.com/skikozou/Termux-ser
 |------|---------|
 | `bridge/` | Vendored **ptyserial** + **libusbuart** @ Termux-serial-tty **2fad53d** |
 | `patches/` | *(future)* `serial-discovery-v1.5.2-android.patch` |
-| Manager / IPC | *(A6+)* not in A3 |
+| `SerialUSBManager/.../usb/CdcAcmClassifier.java` | **A5** CDC-ACM Stage 1 classifier (`usb_enumeration` v1 in → per-device candidacy out) |
+| Manager / IPC | *(A6+)* not started |
 
 ## License
 
