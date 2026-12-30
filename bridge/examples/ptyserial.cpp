@@ -30,6 +30,7 @@
 #include <signal.h>
 #include <stdlib.h>
 #include <string>
+#include <cerrno>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -101,12 +102,34 @@ int main(int argc, char **argv) {
     wait(NULL);
     exit(0);
   }
+  // Termux path: argc == 2 (ptyserial + USB fd). Child exits immediately; reap
+  // before USB work so SIGCHLD does not set terminated and no zombie persists.
+  if (argc <= 2) {
+    int child_status = 0;
+    pid_t w;
+    while ((w = waitpid(pid, &child_status, 0)) == -1) {
+      if (errno == EINTR)
+        continue;
+      perror("waitpid forkpty child");
+      kill(pid, SIGKILL);
+      (void)waitpid(pid, NULL, 0);
+      return EXIT_FAILURE;
+    }
+    if (w != pid) {
+      fprintf(stderr, "waitpid forkpty child: unexpected pid %d\n", (int)w);
+      return EXIT_FAILURE;
+    }
+    pid = -1;
+  }
   // Parent process (ptyname is the PTY slave path from forkpty)
   fprintf(stderr, "PTY_SLAVE=%s\n", ptyname);
   int slave_fd = open(ptyname, O_RDWR | O_NOCTTY);
   if (slave_fd < 0) {
     perror("open slave pty");
-    kill(pid, SIGKILL);
+    if (pid > 0) {
+      kill(pid, SIGKILL);
+      (void)waitpid(pid, NULL, 0);
+    }
     return EXIT_FAILURE;
   }
   chnl.fd_read = master;
@@ -120,7 +143,10 @@ int main(int argc, char **argv) {
   // close(slave_fd);
   if (res) {
     fprintf(stderr, "Error %d attaching fd %x\n", -res, usb_dev_fd);
-    kill(pid, SIGKILL);
+    if (pid > 0) {
+      kill(pid, SIGKILL);
+      (void)waitpid(pid, NULL, 0);
+    }
     return -res;
   }
 
@@ -144,7 +170,10 @@ int main(int argc, char **argv) {
   signal(SIGINT, SIG_DFL);
   signal(SIGQUIT, SIG_DFL);
   signal(SIGCHLD, SIG_DFL);
-  kill(pid, SIGTERM);
+  if (pid > 0) {
+    kill(pid, SIGTERM);
+    (void)waitpid(pid, NULL, 0);
+  }
   close(slave_fd);
 
   fprintf(stderr, "USB status %d res %d\n", status, res);
