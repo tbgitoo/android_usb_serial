@@ -47,8 +47,9 @@ cmake-build-*/
 CMakeFiles/
 CMakeCache.txt
 cmake_install.cmake
-Makefile
+/Makefile
 install_manifest.txt
+!bridge/Makefile
 compile_commands.json
 
 # Temporary files
