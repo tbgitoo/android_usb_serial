@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">SerialUSBManager</string>
+    <string name="app_title">SerialUSBManager</string>
+    <string name="refresh">Refresh</string>
+    <string name="copy_json">Copy JSON</string>
+    <string name="empty_usb_devices">No USB devices connected.</string>
+    <string name="device_count">USB devices: %1$d</string>
+    <string name="enumeration_error">USB enumeration failed: %1$s</string>
+    <string name="json_copied">Metadata JSON copied to clipboard.</string>
+    <string name="no_json_to_copy">Refresh first — no metadata to copy.</string>
+    <string name="label_path">Path: %1$s</string>
+    <string name="label_device_class">Device class/subclass/protocol: %1$d / %2$d / %3$d</string>
+    <string name="label_interfaces">Interfaces</string>
+    <string name="label_interface">Interface %1$d — class %2$d, subclass %3$d, protocol %4$d</string>
+    <string name="label_endpoint">Endpoint addr %1$d — %2$s %3$s, maxPacket %4$d, attributes %5$d</string>
+</resources>
