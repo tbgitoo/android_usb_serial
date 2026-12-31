@@ -3,17 +3,30 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-MGR_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 BASE="${A8_EXPERIMENT_DIR:-$HOME/experiments/a8-manager-20261231}"
-RUN="${ANDROID_USB_SERIAL_RUN_DIR:-$BASE/run}"
-STATE="${ANDROID_USB_SERIAL_STATE_DIR:-$BASE/state}"
-LOG="$BASE/a8-interactive-$(date -u +%Y%m%dT%H%M%SZ).log"
+RUN="${ANDROID_USB_SERIAL_RUN_DIR:-$HOME/.android_usb_serial/run}"
+STATE="${ANDROID_USB_SERIAL_STATE_DIR:-$HOME/.android_usb_serial/state}"
+if [[ -n "${A8_EXPERIMENT_DIR:-}" ]]; then
+  RUN="${ANDROID_USB_SERIAL_RUN_DIR:-$BASE/run}"
+  STATE="${ANDROID_USB_SERIAL_STATE_DIR:-$BASE/state}"
+fi
+LOG="${A8_LOG_FILE:-$BASE/a8-interactive-$(date -u +%Y%m%dT%H%M%SZ).log}"
 LAUNCHER_LOG="$STATE/provision_launcher_last.log"
-LIST="${ANDROID_USB_SERIAL_SERIALUSB_LIST:-$HOME/experiments/serialusb-a4t/serialusb-list}"
-# Launcher must be the wrapper so termux-callback child sees isolated RUN_DIR / manager.sock.
-PTYSERIAL="${ANDROID_USB_SERIAL_PTYSERIAL:-$BASE/bin/ptyserial-launch.sh}"
-BRIDGE_LIB="${ANDROID_USB_SERIAL_BRIDGE_LIB_DIR:-$BASE/bridge/bin}"
-REAL_PTYSERIAL="${A8_PTYSERIAL_BIN:-$BASE/bridge/ptyserial}"
+LIST="${ANDROID_USB_SERIAL_SERIALUSB_LIST:-$HOME/.local/bin/serialusb-list}"
+MANAGER_BIN="${ANDROID_USB_SERIAL_MANAGER_BIN:-$HOME/.local/bin/android_usb_serial_manager}"
+if [[ ! -x "$MANAGER_BIN" && -x "$REPO_ROOT/manager/bin/android_usb_serial_manager" ]]; then
+  MANAGER_BIN="$REPO_ROOT/manager/bin/android_usb_serial_manager"
+fi
+# Launcher wrapper exports RUN_DIR / manager.sock for termux-callback child.
+PTYSERIAL="${ANDROID_USB_SERIAL_PTYSERIAL:-$HOME/.local/bin/ptyserial-launch.sh}"
+BRIDGE_LIB="${ANDROID_USB_SERIAL_BRIDGE_LIB_DIR:-$HOME/.local/lib/android_usb_serial}"
+REAL_PTYSERIAL="${A8_PTYSERIAL_BIN:-$HOME/.local/bin/ptyserial}"
+if [[ -n "${A8_EXPERIMENT_DIR:-}" ]]; then
+  PTYSERIAL="${ANDROID_USB_SERIAL_PTYSERIAL:-$BASE/bin/ptyserial-launch.sh}"
+  BRIDGE_LIB="${ANDROID_USB_SERIAL_BRIDGE_LIB_DIR:-$BASE/bridge/bin}"
+  REAL_PTYSERIAL="${A8_PTYSERIAL_BIN:-$BASE/bridge/ptyserial}"
+fi
 BATCH="interactive-$(date -u +%Y%m%dT%H%M%SZ)-$$"
 
 export PATH="$PREFIX/bin:$PATH"
@@ -32,10 +45,10 @@ if [[ "${A8_PREP_ONLY:-0}" == "1" ]]; then
   echo "RUN_DIR=$RUN"
   echo "STATE_DIR=$STATE"
   echo "manager.sock=$RUN/manager.sock"
-  echo "Manager: $MGR_ROOT/bin/android_usb_serial_manager"
+  echo "Manager: $MANAGER_BIN"
   echo "ptyserial (launcher): $PTYSERIAL"
   echo "ptyserial (binary): $REAL_PTYSERIAL"
-  [[ -x "$MGR_ROOT/bin/android_usb_serial_manager" ]] || { echo "MISSING manager binary"; exit 1; }
+  [[ -x "$MANAGER_BIN" ]] || { echo "MISSING manager binary"; exit 1; }
   [[ -x "$REAL_PTYSERIAL" ]] || { echo "MISSING bridge ptyserial"; exit 1; }
   [[ -x "$PTYSERIAL" ]] || { echo "MISSING ptyserial launcher wrapper"; exit 1; }
   if strings "$REAL_PTYSERIAL" 2>/dev/null | grep -q 'REGISTER_BRIDGE'; then
@@ -53,7 +66,7 @@ echo "RUN_DIR=$RUN"
 echo "STATE_DIR=$STATE"
 echo "LOG=$LOG"
 echo "PROVISION_BATCH=$BATCH"
-echo "Manager: $MGR_ROOT/bin/android_usb_serial_manager"
+echo "Manager: $MANAGER_BIN"
 echo "ptyserial (launcher): $PTYSERIAL"
 echo "ptyserial (binary): $REAL_PTYSERIAL"
 echo "manager.sock: $RUN/manager.sock"
@@ -110,8 +123,7 @@ if [[ -f "$RUN/manager.pid" ]]; then
 fi
 
 if [[ -z "$MGR_PID" ]]; then
-  cd "$MGR_ROOT"
-  ./bin/android_usb_serial_manager &
+  "$MANAGER_BIN" &
   MGR_PID=$!
   STARTED_BY_SCRIPT=1
   echo "Started manager pid $MGR_PID"

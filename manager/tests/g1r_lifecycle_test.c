@@ -309,11 +309,8 @@ int main(int argc, char **argv) {
         return 1;
     }
     test_set_manager_bin_from_argv(argc > 0 ? argv[0] : NULL);
-    char cwd[4096];
+    test_resolve_fixture_dir(g_fixture_dir, sizeof(g_fixture_dir));
     char mock_path[4096];
-    if (getcwd(cwd, sizeof(cwd)) != NULL) {
-        snprintf(g_fixture_dir, sizeof(g_fixture_dir), "%s/tests/fixtures", cwd);
-    }
     if (argc > 0 && argv[0] != NULL) {
         strncpy(mock_path, argv[0], sizeof(mock_path) - 1);
         mock_path[sizeof(mock_path) - 1] = '\0';

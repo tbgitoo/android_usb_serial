@@ -298,15 +298,12 @@ static void test_grace_stale(void) {
 }
 
 int main(int argc, char **argv) {
+    test_resolve_fixture_dir(g_fixture_dir, sizeof(g_fixture_dir));
     if (test_prepare_run_dir() != 0) {
         fprintf(stderr, "run dir failed\n");
         return 1;
     }
     test_set_manager_bin_from_argv(argc > 0 ? argv[0] : NULL);
-    char cwd[4096];
-    if (getcwd(cwd, sizeof(cwd)) != NULL) {
-        snprintf(g_fixture_dir, sizeof(g_fixture_dir), "%s/tests/fixtures", cwd);
-    }
     test_inproc_register_ready_list();
     test_reject_bad_identity();
     test_integration_manager_socket();

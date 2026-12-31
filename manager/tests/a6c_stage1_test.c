@@ -200,7 +200,7 @@ static void test_Q_list_ports_empty(void) {
 int main(int argc, char **argv) {
     (void)argc;
     (void)argv;
-    strncpy(g_fixture_dir, "tests/fixtures", sizeof(g_fixture_dir) - 1);
+    test_resolve_fixture_dir(g_fixture_dir, sizeof(g_fixture_dir));
 
     test_prepare_run_dir();
     device_state_init();

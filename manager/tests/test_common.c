@@ -12,6 +12,8 @@
 #include <signal.h>
 #include <unistd.h>
 
+#include <limits.h>
+
 char g_run_dir[4096];
 int g_failures = 0;
 
@@ -50,6 +52,36 @@ int test_prepare_run_dir(void) {
 
 int test_path_join(char *buf, size_t n, const char *name) {
     return snprintf(buf, n, "%s/%s", g_run_dir, name) < (int)n ? 0 : -1;
+}
+
+void test_resolve_fixture_dir(char *buf, size_t buflen) {
+    if (buf == NULL || buflen == 0) {
+        return;
+    }
+    const char *env = getenv("ANDROID_USB_SERIAL_FIXTURE_DIR");
+    if (env != NULL && env[0] != '\0') {
+        strncpy(buf, env, buflen - 1);
+        buf[buflen - 1] = '\0';
+        return;
+    }
+    char legacy[PATH_MAX];
+    if (getcwd(legacy, sizeof(legacy)) != NULL) {
+        char candidate[PATH_MAX];
+        snprintf(candidate, sizeof(candidate), "%s/../../tests/fixtures/usb_enumeration", legacy);
+        if (access(candidate, R_OK) == 0) {
+            strncpy(buf, candidate, buflen - 1);
+            buf[buflen - 1] = '\0';
+            return;
+        }
+        snprintf(candidate, sizeof(candidate), "%s/tests/fixtures", legacy);
+        if (access(candidate, R_OK) == 0) {
+            strncpy(buf, candidate, buflen - 1);
+            buf[buflen - 1] = '\0';
+            return;
+        }
+    }
+    strncpy(buf, "tests/fixtures", buflen - 1);
+    buf[buflen - 1] = '\0';
 }
 
 void test_set_manager_bin_from_argv(const char *argv0) {

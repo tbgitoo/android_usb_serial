@@ -15,5 +15,6 @@ int test_wait_manager_ready(pid_t pid, int timeout_ms);
 int test_connect_sock(void);
 void test_stop_manager_graceful(pid_t pid);
 void test_set_manager_bin_from_argv(const char *argv0);
+void test_resolve_fixture_dir(char *buf, size_t buflen);
 
 #endif

@@ -348,11 +348,7 @@ static void test_11_manager_integration_provision_false(void) {
 
 int main(int argc, char **argv) {
     (void)argc;
-    strncpy(g_fixture_dir, "tests/fixtures", sizeof(g_fixture_dir) - 1);
-    char cwd[4096];
-    if (getcwd(cwd, sizeof(cwd)) != NULL) {
-        snprintf(g_fixture_dir, sizeof(g_fixture_dir), "%s/tests/fixtures", cwd);
-    }
+    test_resolve_fixture_dir(g_fixture_dir, sizeof(g_fixture_dir));
     if (test_prepare_run_dir() != 0) {
         return 1;
     }

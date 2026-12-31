@@ -25,6 +25,10 @@ TEST_COMMON_OBJ := $(BUILD-DIR)/test_common.o
 
 CPPFLAGS += $(addprefix -I,$(INCLUDES)) -Wall -Wextra -O0 -g -std=gnu11
 
+REPO_ROOT := $(abspath ..)
+REPO_FIXTURES := $(REPO_ROOT)/tests/fixtures/usb_enumeration
+export ANDROID_USB_SERIAL_FIXTURE_DIR := $(REPO_FIXTURES)
+
 .PHONY: all clean test test-a6a test-a6b test-a6c test-a7 test-a8 test-g1r fixtures
 
 all: $(MANAGER) $(TEST_A6A) $(TEST_A6B) $(TEST_A6C) $(TEST_A7) $(TEST_A8) $(TEST_G1R) $(MOCK_G1R_BRIDGE)
