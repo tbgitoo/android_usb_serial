@@ -1,5 +1,7 @@
 #include "ipc_server.h"
 
+#include "bridge_registry.h"
+#include "ipc_json.h"
 #include "ipc_v1.h"
 #include "provision.h"
 #include "stage1_refresh.h"
@@ -25,6 +27,8 @@ typedef struct {
     size_t write_off;
     time_t activity_at;
     int close_when_drained;
+    int bridge_mode; /* 0 undecided, 1 client, 2 bridge */
+    int slot_index;
 } client_slot_t;
 
 static client_slot_t g_clients[IPC_MAX_CLIENTS];
@@ -38,11 +42,15 @@ static int set_nonblock(int fd) {
 }
 
 static void client_reset(client_slot_t *c) {
+    if (c->bridge_mode == 2) {
+        bridge_registry_on_disconnect(c->slot_index);
+    }
     if (c->fd >= 0) {
         close(c->fd);
     }
     memset(c, 0, sizeof(*c));
     c->fd = -1;
+    c->slot_index = -1;
 }
 
 static int client_alloc(int fd) {
@@ -53,6 +61,8 @@ static int client_alloc(int fd) {
             g_clients[i].read_len = 0;
             g_clients[i].activity_at = time(NULL);
             g_clients[i].close_when_drained = 0;
+            g_clients[i].bridge_mode = 0;
+            g_clients[i].slot_index = i;
             return i;
         }
     }
@@ -78,6 +88,17 @@ static void queue_response(client_slot_t *c, const char *data, size_t len, int c
     c->close_when_drained = close_after;
 }
 
+static void bridge_try_queue_push(client_slot_t *c) {
+    if (c->bridge_mode != 2 || c->write_len > 0) {
+        return;
+    }
+    char push[512];
+    int n = bridge_registry_connection_writable(c->slot_index, push, sizeof(push));
+    if (n > 0) {
+        queue_response(c, push, (size_t)n, 0);
+    }
+}
+
 static void handle_complete_line(client_slot_t *c) {
     char line[IPC_MAX_LINE + 2];
     memcpy(line, c->read_buf, c->read_len);
@@ -88,10 +109,39 @@ static void handle_complete_line(client_slot_t *c) {
     int close_after = 0;
     int n;
 
+    if (c->bridge_mode == 2) {
+        n = bridge_registry_dispatch_line(c->slot_index, line, c->read_len, out, sizeof(out));
+        if (n < 0) {
+            client_reset(c);
+            return;
+        }
+        if (n > 0) {
+            queue_response(c, out, (size_t)n, 0);
+        } else {
+            bridge_try_queue_push(c);
+        }
+        c->read_len = 0;
+        c->activity_at = time(NULL);
+        return;
+    }
+
     if (ipc_parse_request_line(line, c->read_len, &req) != 0) {
         n = ipc_format_error(out, sizeof(out), IPC_VERSION, "", "invalid_json", "malformed json");
         close_after = 1;
+    } else if (c->bridge_mode == 0 &&
+               (req.is_bridge_hello || ipc_json_is_type(line, "hello"))) {
+        int bridge_pid = 0;
+        int64_t bridge_st = 0;
+        ipc_json_param_int(line, "bridge_pid", &bridge_pid);
+        ipc_json_param_int64(line, "bridge_starttime", &bridge_st);
+        bridge_registry_activate_slot(c->slot_index, c->fd);
+        bridge_registry_on_hello(c->slot_index, (pid_t)bridge_pid, bridge_st);
+        c->bridge_mode = 2;
+        n = snprintf(out, sizeof(out),
+                     "{\"ipc_version\":1,\"ok\":true,\"result\":{\"accepted\":true}}\n");
+        close_after = 0;
     } else {
+        c->bridge_mode = 1;
         n = ipc_dispatch_client_request(&req, out, sizeof(out), &close_after);
         if (n < 0) {
             client_reset(c);
@@ -175,7 +225,9 @@ static void client_drain_write(client_slot_t *c) {
     c->write_off = 0;
     if (c->close_when_drained) {
         client_reset(c);
+        return;
     }
+    bridge_try_queue_push(c);
 }
 
 static void accept_one(int listen_fd) {
@@ -218,6 +270,7 @@ int ipc_server_run(int listen_fd, volatile const sig_atomic_t *stop) {
 
     for (;;) {
         if (*stop) {
+            bridge_registry_shutdown_all("manager_shutdown");
             provision_shutdown();
             stage1_refresh_shutdown();
             break;
@@ -263,6 +316,7 @@ int ipc_server_run(int listen_fd, volatile const sig_atomic_t *stop) {
         check_timeouts();
         stage1_refresh_tick();
         provision_tick();
+        bridge_registry_tick();
         if (pr == 0) {
             continue;
         }

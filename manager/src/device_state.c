@@ -1,4 +1,5 @@
 #include "device_state.h"
+#include "bridge_registry.h"
 #include "provision.h"
 
 #include <errno.h>
@@ -43,9 +44,17 @@ const char *device_state_ipc_name(device_ipc_state_t s) {
         return "bridge_starting";
     case DS_FAILED:
         return "failed";
+    case DS_PTY_ACTIVE:
+        return "pty_active";
+    case DS_STALE:
+        return "stale";
     default:
         return "unknown";
     }
+}
+
+static int state_is_provision_locked(device_ipc_state_t s) {
+    return s == DS_AUTHORIZATION_PENDING || s == DS_BRIDGE_STARTING || s == DS_PTY_ACTIVE;
 }
 
 static const char *state_string(device_ipc_state_t s) {
@@ -149,7 +158,8 @@ static int find_row_index(const char *usb_path) {
 }
 
 static int provision_in_flight_state(device_ipc_state_t s) {
-    return s == DS_AUTHORIZATION_PENDING || s == DS_BRIDGE_STARTING;
+    return s == DS_AUTHORIZATION_PENDING || s == DS_BRIDGE_STARTING || s == DS_PTY_ACTIVE ||
+           s == DS_STALE;
 }
 
 int device_state_provision_in_flight(const char *usb_path) {
@@ -236,6 +246,10 @@ int device_state_apply_classification(const enumeration_classification_t *classi
             upsert_row(c, DS_NOT_SERIAL_CAPABLE);
         } else if (idx < 0) {
             upsert_row(c, DS_CANDIDATE);
+        } else if (g_rows[idx].state == DS_PTY_ACTIVE || g_rows[idx].state == DS_STALE) {
+            format_vid_pid(c->device.vendor_id, g_rows[idx].vid, sizeof(g_rows[idx].vid));
+            format_vid_pid(c->device.product_id, g_rows[idx].pid, sizeof(g_rows[idx].pid));
+            g_rows[idx].disconnected_at = 0;
         } else if (provision_in_flight_state(g_rows[idx].state)) {
             format_vid_pid(c->device.vendor_id, g_rows[idx].vid, sizeof(g_rows[idx].vid));
             format_vid_pid(c->device.product_id, g_rows[idx].pid, sizeof(g_rows[idx].pid));
@@ -261,6 +275,10 @@ int device_state_apply_classification(const enumeration_classification_t *classi
             }
         }
         if (!found && g_rows[i].state != DS_DISCONNECTED) {
+            if (g_rows[i].state == DS_PTY_ACTIVE || g_rows[i].state == DS_STALE ||
+                g_rows[i].state == DS_BRIDGE_STARTING) {
+                bridge_registry_on_usb_unplug(g_rows[i].usb_path);
+            }
             if (provision_in_flight_state(g_rows[i].state) || g_rows[i].launcher_pid > 0) {
                 provision_kill_launcher_for_path(g_rows[i].usb_path);
             }
@@ -313,6 +331,106 @@ int device_state_count_pending_summary(void) {
         }
     }
     return n;
+}
+
+int device_state_count_active_summary(void) {
+    int n = 0;
+    for (int i = 0; i < g_row_count; i++) {
+        if (g_rows[i].state == DS_PTY_ACTIVE) {
+            n++;
+        }
+    }
+    return n;
+}
+
+int device_state_set_bridge_registration(const char *usb_path, const char *registration_id,
+                                         const char *pty_path, pid_t bridge_pid,
+                                         int64_t bridge_starttime, device_ipc_state_t state,
+                                         int bridge_conn_slot) {
+    int idx = find_row_index(usb_path);
+    if (idx < 0) {
+        return -1;
+    }
+    device_row_t *r = &g_rows[idx];
+    r->state = state;
+    if (registration_id != NULL) {
+        strncpy(r->registration_id, registration_id, sizeof(r->registration_id) - 1);
+    }
+    if (pty_path != NULL) {
+        strncpy(r->pty_path, pty_path, sizeof(r->pty_path) - 1);
+    }
+    if (bridge_pid > 0) {
+        r->bridge_pid = bridge_pid;
+    }
+    if (bridge_starttime > 0) {
+        r->bridge_starttime = bridge_starttime;
+    }
+    r->bridge_conn_slot = bridge_conn_slot;
+    if (bridge_conn_slot >= 0) {
+        r->socket_lost_at = 0;
+    }
+    if (state == DS_PTY_ACTIVE && r->registered_at[0] == '\0') {
+        format_iso8601(time(NULL), r->registered_at, sizeof(r->registered_at));
+    }
+    format_iso8601(time(NULL), r->updated_at, sizeof(r->updated_at));
+    g_generation++;
+    return device_state_save(NULL);
+}
+
+int device_state_find_by_registration(const char *registration_id, device_row_t *out) {
+    if (registration_id == NULL || registration_id[0] == '\0') {
+        return -1;
+    }
+    for (int i = 0; i < g_row_count; i++) {
+        if (strcmp(g_rows[i].registration_id, registration_id) == 0) {
+            if (out != NULL) {
+                *out = g_rows[i];
+            }
+            return 0;
+        }
+    }
+    return -1;
+}
+
+void device_state_mark_socket_lost(const char *registration_id) {
+    if (registration_id == NULL || registration_id[0] == '\0') {
+        return;
+    }
+    for (int i = 0; i < g_row_count; i++) {
+        if (strcmp(g_rows[i].registration_id, registration_id) == 0) {
+            if (g_rows[i].socket_lost_at == 0) {
+                g_rows[i].socket_lost_at = time(NULL);
+            }
+            g_rows[i].bridge_conn_slot = -1;
+            format_iso8601(time(NULL), g_rows[i].updated_at, sizeof(g_rows[i].updated_at));
+            g_generation++;
+            device_state_save(NULL);
+            return;
+        }
+    }
+}
+
+int device_state_clear_registration(const char *usb_path, device_ipc_state_t new_state,
+                                    const char *last_error) {
+    int idx = find_row_index(usb_path);
+    if (idx < 0) {
+        return -1;
+    }
+    device_row_t *r = &g_rows[idx];
+    r->state = new_state;
+    r->registration_id[0] = '\0';
+    r->pty_path[0] = '\0';
+    r->bridge_pid = 0;
+    r->bridge_starttime = 0;
+    r->registered_at[0] = '\0';
+    r->bridge_conn_slot = -1;
+    r->socket_lost_at = 0;
+    if (last_error != NULL) {
+        strncpy(r->last_error, last_error, sizeof(r->last_error) - 1);
+    }
+    format_iso8601(time(NULL), r->updated_at, sizeof(r->updated_at));
+    g_generation++;
+    return device_state_save(NULL);
 }
 
 int device_state_find_path(const char *usb_path, device_row_t *out) {

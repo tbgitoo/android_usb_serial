@@ -1,3 +1,4 @@
+#include "bridge_registry.h"
 #include "ipc_v1.h"
 #include "provision.h"
 #include "stage1_refresh.h"
@@ -185,11 +186,37 @@ int ipc_format_ping_ok(char *buf, size_t buflen, const char *id, int uptime_sec)
 int ipc_format_list_ports_ok(char *buf, size_t buflen, const char *id, int provision,
                              const char *provision_batch, const device_snapshot_t *snap) {
     (void)provision;
-    int off = snprintf(buf, buflen, "{\"ipc_version\":1,\"id\":\"%s\",\"ok\":true,\"result\":{\"ports\":[]",
+    int off = snprintf(buf, buflen, "{\"ipc_version\":1,\"id\":\"%s\",\"ok\":true,\"result\":{\"ports\":[",
                        id);
     if (off < 0 || (size_t)off >= buflen) {
         return -1;
     }
+    int port_n = 0;
+    if (snap != NULL) {
+        for (int i = 0; i < snap->count; i++) {
+            const device_row_t *r = &snap->rows[i];
+            if (r->state != DS_PTY_ACTIVE || !bridge_registry_is_port_exportable(r->registration_id)) {
+                continue;
+            }
+            int n = snprintf(buf + off, buflen - (size_t)off,
+                             "%s{\"usb_path\":\"%s\",\"pty_path\":\"%s\",\"vid\":\"%s\","
+                             "\"pid\":\"%s\",\"registration_id\":\"%s\",\"bridge_pid\":%d,"
+                             "\"bridge_starttime\":%lld,\"registered_at\":\"%s\"}",
+                             port_n ? "," : "", r->usb_path, r->pty_path, r->vid, r->pid,
+                             r->registration_id, (int)r->bridge_pid, (long long)r->bridge_starttime,
+                             r->registered_at[0] ? r->registered_at : r->updated_at);
+            if (n < 0 || (size_t)(off + n) >= buflen) {
+                return -1;
+            }
+            off += n;
+            port_n++;
+        }
+    }
+    int n = snprintf(buf + off, buflen - (size_t)off, "]");
+    if (n < 0 || (size_t)(off + n) >= buflen) {
+        return -1;
+    }
+    off += n;
     const char *batch_out = provision_batch;
     char generated[96];
     if (provision) {
@@ -197,13 +224,12 @@ int ipc_format_list_ports_ok(char *buf, size_t buflen, const char *id, int provi
             snprintf(generated, sizeof(generated), "batch-%ld", (long)time(NULL));
             batch_out = generated;
         }
-        int n = snprintf(buf + off, buflen - (size_t)off, ",\"provision_batch\":\"%s\"", batch_out);
+        n = snprintf(buf + off, buflen - (size_t)off, ",\"provision_batch\":\"%s\"", batch_out);
         if (n < 0 || (size_t)(off + n) >= buflen) {
             return -1;
         }
         off += n;
     }
-    int n;
 
     if (snap != NULL) {
         int pending_any = 0;
@@ -300,9 +326,10 @@ int ipc_format_get_status_snapshot(char *buf, size_t buflen, const char *id,
         int n = snprintf(
             buf + off, buflen - (size_t)off,
             "%s{\"usb_path\":\"%s\",\"vid\":\"%s\",\"pid\":\"%s\",\"state\":\"%s\","
-            "\"registration_id\":\"\",\"pty_path\":\"\",\"updated_at\":\"%s\",\"last_error\":\"%s\"}",
+            "\"registration_id\":\"%s\",\"pty_path\":\"%s\",\"updated_at\":\"%s\","
+            "\"last_error\":\"%s\"}",
             written ? "," : "", r->usb_path, r->vid, r->pid, device_state_ipc_name(r->state),
-            r->updated_at, r->last_error);
+            r->registration_id, r->pty_path, r->updated_at, r->last_error);
         if (n < 0 || (size_t)(off + n) >= buflen) {
             return -1;
         }
@@ -313,8 +340,9 @@ int ipc_format_get_status_snapshot(char *buf, size_t buflen, const char *id,
         return -2;
     }
     int pending = device_state_count_pending_summary();
-    int n = snprintf(buf + off, buflen - (size_t)off, "],\"summary\":{\"active\":0,\"pending\":%d}}}\n",
-                     pending);
+    int active = device_state_count_active_summary();
+    int n = snprintf(buf + off, buflen - (size_t)off, "],\"summary\":{\"active\":%d,\"pending\":%d}}}\n",
+                     active, pending);
     if (n < 0 || (size_t)(off + n) >= buflen) {
         return -1;
     }
@@ -339,7 +367,7 @@ int ipc_dispatch_client_request(const ipc_request_t *req, char *out_buf, size_t 
     if (req->is_bridge_hello) {
         *close_after = 1;
         return ipc_format_error(out_buf, out_buflen, IPC_VERSION, req->has_id ? req->id : "",
-                                "not_implemented", "bridge role available in A8");
+                                "invalid_request", "bridge must use persistent connection");
     }
     if (!req->has_id || !req->has_method) {
         return ipc_format_error(out_buf, out_buflen, IPC_VERSION, req->has_id ? req->id : "",

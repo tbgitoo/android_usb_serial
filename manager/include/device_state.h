@@ -19,6 +19,8 @@ typedef enum {
     DS_AUTHORIZATION_DENIED = 5,
     DS_BRIDGE_STARTING = 6,
     DS_FAILED = 7,
+    DS_PTY_ACTIVE = 8,
+    DS_STALE = 9,
 } device_ipc_state_t;
 
 typedef struct {
@@ -32,6 +34,13 @@ typedef struct {
     char provision_batch[96];
     pid_t launcher_pid;
     time_t provision_started_at;
+    char registration_id[40];
+    char pty_path[128];
+    pid_t bridge_pid;
+    int64_t bridge_starttime;
+    char registered_at[32];
+    int bridge_conn_slot;
+    time_t socket_lost_at;
 } device_row_t;
 
 typedef struct {
@@ -59,6 +68,16 @@ int device_state_set_provision_state(const char *usb_path, device_ipc_state_t st
                                      const char *provision_batch, pid_t launcher_pid);
 const char *device_state_ipc_name(device_ipc_state_t state);
 int device_state_count_pending_summary(void);
+int device_state_count_active_summary(void);
 int device_state_provision_in_flight(const char *usb_path);
+
+int device_state_set_bridge_registration(const char *usb_path, const char *registration_id,
+                                         const char *pty_path, pid_t bridge_pid,
+                                         int64_t bridge_starttime, device_ipc_state_t state,
+                                         int bridge_conn_slot);
+int device_state_find_by_registration(const char *registration_id, device_row_t *out);
+int device_state_clear_registration(const char *usb_path, device_ipc_state_t new_state,
+                                    const char *last_error);
+void device_state_mark_socket_lost(const char *registration_id);
 
 #endif

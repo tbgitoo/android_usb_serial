@@ -30,7 +30,7 @@ OBJS :=																		\
   cdc_acm.o
 
 CPPFLAGS += 																\
-  $(addprefix -I,$(INCLUDES))												\
+  $(addprefix -I,$(INCLUDES)) -Iexamples									\
   $(shell pkg-config --cflags libusb-1.0)                                   \
   $(addprefix -D,$(CXX-DEFS))												\
   $(if $(V),-v,)															\
@@ -65,6 +65,7 @@ $(BUILD-DIR) $(TARGET-DIR)::
 
 clean:
 	@rm -f $(BUILD-DIR)/*.o examples/*.o ptyserial $(TARGET-DIR)/*.so
+	@rm -f examples/manager_ipc.o
 
 vpath %.cpp examples
 
@@ -72,6 +73,10 @@ examples/%.o: %.cpp
 	@echo "    $(BOLD)c++$(NORM)" $(notdir $<)
 	$(CXX) $(CPPFLAGS) -c -o $@ $<
 
-ptyserial: examples/ptyserial.o $(TARGET-DIR)/libusbuart.so
+examples/manager_ipc.o: examples/manager_ipc.c examples/manager_ipc.h
+	@echo "     $(BOLD)cc$(NORM)" manager_ipc.c
+	$(CC) $(CFLAGS) -c -o $@ examples/manager_ipc.c
+
+ptyserial: examples/ptyserial.o examples/manager_ipc.o $(TARGET-DIR)/libusbuart.so
 	@echo "    $(BOLD)ld$(NORM) " $(notdir $@)
-	$(LD) $(LDFLAGS) -o $@ $< -L./bin -lusbuart -lusb-1.0 $(shell pkg-config --libs libusb-1.0)
+	$(LD) $(LDFLAGS) -o $@ examples/ptyserial.o examples/manager_ipc.o -L./bin -lusbuart -lusb-1.0 $(shell pkg-config --libs libusb-1.0)

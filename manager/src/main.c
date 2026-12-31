@@ -1,3 +1,4 @@
+#include "bridge_registry.h"
 #include "device_state.h"
 #include "ipc_server.h"
 #include "ipc_v1.h"
@@ -101,6 +102,7 @@ int main(int argc, char **argv) {
     device_state_init();
     device_state_load(state_dir);
     stage1_refresh_init(state_dir);
+    bridge_registry_init(state_dir);
     provision_init(state_dir);
     provision_configure_paths();
 

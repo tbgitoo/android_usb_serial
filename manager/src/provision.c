@@ -205,6 +205,9 @@ static int should_skip_provision(const device_row_t *row, const char *batch) {
 }
 
 static int eligible_candidate(const device_row_t *row) {
+    if (row->state == DS_PTY_ACTIVE) {
+        return 0;
+    }
     if (row->state == DS_CANDIDATE) {
         return 1;
     }
@@ -215,14 +218,26 @@ static int eligible_candidate(const device_row_t *row) {
 }
 
 static void start_one_candidate(const char *usb_path, const char *batch) {
+    device_row_t row;
+    memset(&row, 0, sizeof(row));
     if (!valid_usb_path(usb_path)) {
         device_state_set_provision_state(usb_path, DS_FAILED, "invalid_usb_path", batch, 0);
         return;
     }
-  if (!launcher_configured()) {
+    if (!launcher_configured()) {
         device_state_set_provision_state(usb_path, DS_FAILED, "launcher_not_configured", batch, 0);
         return;
     }
+    if (device_state_find_path(usb_path, &row) == 0 && row.state == DS_PTY_ACTIVE) {
+        return;
+    }
+    if (device_state_find_path(usb_path, &row) != 0) {
+        strncpy(row.vid, "0x0000", sizeof(row.vid));
+        strncpy(row.pid, "0x0000", sizeof(row.pid));
+    }
+    setenv("ANDROID_USB_SERIAL_USB_PATH", usb_path, 1);
+    setenv("ANDROID_USB_SERIAL_USB_VID", row.vid, 1);
+    setenv("ANDROID_USB_SERIAL_USB_PID", row.pid, 1);
     device_state_set_provision_state(usb_path, DS_AUTHORIZATION_PENDING, "", batch, 0);
     pid_t pid = spawn_launcher(usb_path);
     if (pid < 0) {
@@ -256,6 +271,15 @@ static void handle_launcher_exit(pid_t pid, int status) {
             continue;
         }
         const char *usb_path = snap.rows[i].usb_path;
+        device_row_t row;
+        if (device_state_find_path(usb_path, &row) == 0) {
+            if (row.state == DS_PTY_ACTIVE ||
+                (row.state == DS_BRIDGE_STARTING && row.registration_id[0] != '\0')) {
+                device_state_set_provision_state(usb_path, row.state, row.last_error,
+                                                 row.provision_batch, 0);
+                return;
+            }
+        }
         if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
             device_state_set_provision_state(usb_path, DS_FAILED, "launcher_exited_no_bridge_registration",
                                              snap.rows[i].provision_batch, 0);

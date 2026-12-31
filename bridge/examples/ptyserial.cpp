@@ -34,6 +34,10 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+extern "C" {
+#include "manager_ipc.h"
+}
+
 static bool terminated = false;
 
 static void doexit(int signal) { terminated = true; }
@@ -123,6 +127,24 @@ int main(int argc, char **argv) {
   }
   // Parent process (ptyname is the PTY slave path from forkpty)
   fprintf(stderr, "PTY_SLAVE=%s\n", ptyname);
+
+  int manager_fd = -1;
+  const char *usb_path_env = getenv("ANDROID_USB_SERIAL_USB_PATH");
+  const char *vid_env = getenv("ANDROID_USB_SERIAL_USB_VID");
+  const char *pid_env = getenv("ANDROID_USB_SERIAL_USB_PID");
+  if (manager_ipc_available() && usb_path_env != NULL && usb_path_env[0] != '\0') {
+    manager_fd = manager_ipc_session_start(getpid());
+    if (manager_fd >= 0) {
+      const char *vid = (vid_env != NULL && vid_env[0] != '\0') ? vid_env : "0x0000";
+      const char *pid_hex = (pid_env != NULL && pid_env[0] != '\0') ? pid_env : "0x0000";
+      if (manager_ipc_register_bridge(manager_fd, usb_path_env, ptyname, vid, pid_hex,
+                                      getpid()) != 0) {
+        fprintf(stderr, "manager_ipc_register_bridge failed\n");
+        close(manager_fd);
+        manager_fd = -1;
+      }
+    }
+  }
   int slave_fd = open(ptyname, O_RDWR | O_NOCTTY);
   if (slave_fd < 0) {
     perror("open slave pty");
@@ -143,11 +165,19 @@ int main(int argc, char **argv) {
   // close(slave_fd);
   if (res) {
     fprintf(stderr, "Error %d attaching fd %x\n", -res, usb_dev_fd);
+    if (manager_fd >= 0) {
+      manager_ipc_goodbye(manager_fd, "usb_attach_failed");
+      manager_fd = -1;
+    }
     if (pid > 0) {
       kill(pid, SIGKILL);
       (void)waitpid(pid, NULL, 0);
     }
     return -res;
+  }
+
+  if (manager_fd >= 0 && manager_ipc_bridge_ready(manager_fd) != 0) {
+    fprintf(stderr, "manager_ipc_bridge_ready failed\n");
   }
 
   signal(SIGINT, doexit);
@@ -158,6 +188,10 @@ int main(int argc, char **argv) {
   int timeout = 0;
 
   while (!terminated && (res = ctx.loop(timeout)) >= -error_t::no_channel) {
+    if (manager_fd >= 0 && manager_ipc_poll_shutdown(manager_fd)) {
+      terminated = true;
+      break;
+    }
     if (!is_usable(status = ctx.status(chnl)))
       break;
     if (res == -error_t::no_channel || !is_good(status)) {
@@ -175,6 +209,11 @@ int main(int argc, char **argv) {
     (void)waitpid(pid, NULL, 0);
   }
   close(slave_fd);
+
+  if (manager_fd >= 0) {
+    manager_ipc_goodbye(manager_fd, "shutdown");
+    manager_fd = -1;
+  }
 
   fprintf(stderr, "USB status %d res %d\n", status, res);
   ctx.close(chnl);

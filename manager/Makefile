@@ -11,9 +11,11 @@ TEST_A6A := $(TARGET-DIR)/manager_a6a_test
 TEST_A6B := $(TARGET-DIR)/manager_a6b_test
 TEST_A6C := $(TARGET-DIR)/manager_a6c_test
 TEST_A7 := $(TARGET-DIR)/manager_a7_test
+TEST_A8 := $(TARGET-DIR)/manager_a8_test
 
 STAGE1_OBJS := $(BUILD-DIR)/usb_enumeration.o $(BUILD-DIR)/cdc_acm_classifier.o \
-	$(BUILD-DIR)/device_state.o $(BUILD-DIR)/stage1_refresh.o $(BUILD-DIR)/provision.o
+	$(BUILD-DIR)/device_state.o $(BUILD-DIR)/stage1_refresh.o $(BUILD-DIR)/provision.o \
+	$(BUILD-DIR)/bridge_registry.o $(BUILD-DIR)/ipc_json.o
 RUNTIME_OBJS := $(BUILD-DIR)/runtime_paths.o
 IPC_OBJS := $(BUILD-DIR)/ipc_v1.o $(BUILD-DIR)/ipc_server.o
 MANAGER_OBJS := $(BUILD-DIR)/main.o $(RUNTIME_OBJS) $(IPC_OBJS) $(STAGE1_OBJS)
@@ -21,9 +23,9 @@ TEST_COMMON_OBJ := $(BUILD-DIR)/test_common.o
 
 CPPFLAGS += $(addprefix -I,$(INCLUDES)) -Wall -Wextra -O0 -g -std=gnu11
 
-.PHONY: all clean test test-a6a test-a6b test-a6c test-a7 fixtures
+.PHONY: all clean test test-a6a test-a6b test-a6c test-a7 test-a8 fixtures
 
-all: $(MANAGER) $(TEST_A6A) $(TEST_A6B) $(TEST_A6C) $(TEST_A7)
+all: $(MANAGER) $(TEST_A6A) $(TEST_A6B) $(TEST_A6C) $(TEST_A7) $(TEST_A8)
 
 $(TARGET-DIR) $(BUILD-DIR):
 	mkdir -p $@
@@ -45,6 +47,12 @@ $(BUILD-DIR)/stage1_refresh.o: src/stage1_refresh.c include/stage1_refresh.h | $
 
 $(BUILD-DIR)/provision.o: src/provision.c include/provision.h include/device_state.h | $(BUILD-DIR)
 	$(CC) $(CPPFLAGS) -c -o $@ src/provision.c
+
+$(BUILD-DIR)/bridge_registry.o: src/bridge_registry.c include/bridge_registry.h | $(BUILD-DIR)
+	$(CC) $(CPPFLAGS) -c -o $@ src/bridge_registry.c
+
+$(BUILD-DIR)/ipc_json.o: src/ipc_json.c include/ipc_json.h | $(BUILD-DIR)
+	$(CC) $(CPPFLAGS) -c -o $@ src/ipc_json.c
 
 $(BUILD-DIR)/ipc_v1.o: src/ipc_v1.c include/ipc_v1.h | $(BUILD-DIR)
 	$(CC) $(CPPFLAGS) -c -o $@ src/ipc_v1.c
@@ -85,12 +93,19 @@ $(BUILD-DIR)/a7_provision_test.o: tests/a7_provision_test.c | $(BUILD-DIR)
 $(TEST_A7): $(BUILD-DIR)/a7_provision_test.o $(TEST_COMMON_OBJ) $(RUNTIME_OBJS) $(IPC_OBJS) $(STAGE1_OBJS) | $(TARGET-DIR)
 	$(CC) -o $@ $(BUILD-DIR)/a7_provision_test.o $(TEST_COMMON_OBJ) $(RUNTIME_OBJS) $(IPC_OBJS) $(STAGE1_OBJS)
 
-test: $(TEST_A6A) $(TEST_A6B) $(TEST_A6C) $(TEST_A7)
+$(BUILD-DIR)/a8_bridge_test.o: tests/a8_bridge_test.c | $(BUILD-DIR)
+	$(CC) $(CPPFLAGS) -c -o $@ tests/a8_bridge_test.c
+
+$(TEST_A8): $(BUILD-DIR)/a8_bridge_test.o $(TEST_COMMON_OBJ) $(RUNTIME_OBJS) $(IPC_OBJS) $(STAGE1_OBJS) | $(TARGET-DIR)
+	$(CC) -o $@ $(BUILD-DIR)/a8_bridge_test.o $(TEST_COMMON_OBJ) $(RUNTIME_OBJS) $(IPC_OBJS) $(STAGE1_OBJS)
+
+test: $(TEST_A6A) $(TEST_A6B) $(TEST_A6C) $(TEST_A7) $(TEST_A8)
 	chmod +x tests/mock_serialusb_empty.sh tests/mock_serialusb_cpx.sh tests/mock_provision_launcher.sh 2>/dev/null || true
 	./$(TEST_A6A)
 	./$(TEST_A6B)
 	./$(TEST_A6C)
 	./$(TEST_A7)
+	./$(TEST_A8)
 
 test-a6a: $(TEST_A6A)
 	./$(TEST_A6A)
@@ -103,6 +118,9 @@ test-a6c: $(TEST_A6C)
 
 test-a7: $(TEST_A7)
 	./$(TEST_A7)
+
+test-a8: $(TEST_A8)
+	./$(TEST_A8)
 
 clean:
 	rm -rf $(BUILD-DIR) $(TARGET-DIR)
