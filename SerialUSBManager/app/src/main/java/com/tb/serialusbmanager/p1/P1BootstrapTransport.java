@@ -16,7 +16,8 @@ import java.security.MessageDigest;
 import java.util.Locale;
 
 /**
- * B1: RUN_COMMAND to fixed Termux bash with stdin = versioned asset script only.
+ * B1: RUN_COMMAND bash -c: stdin = asset body staged with {@code cat} then {@code exec} fixed path
+ * (not {@code bash -s}, which deadlocks under Termux RUN_COMMAND).
  */
 public final class P1BootstrapTransport {
 
@@ -30,6 +31,10 @@ public final class P1BootstrapTransport {
     private static final String EXTRA_STDIN = "com.termux.RUN_COMMAND_STDIN";
     private static final String EXTRA_BACKGROUND = "com.termux.RUN_COMMAND_BACKGROUND";
     private static final String EXTRA_WORKDIR = "com.termux.RUN_COMMAND_WORKDIR";
+
+    /** Staging target for B1 asset delivery (same dir as B2 runner). */
+    private static final String B1_STAGE_RUNNER_PATH =
+            "/data/data/com.termux/files/home/.local/lib/serialusb/p1-bootstrap-runner.sh";
 
     private P1BootstrapTransport() {
     }
@@ -46,11 +51,16 @@ public final class P1BootstrapTransport {
         }
         try {
             String script = readAssetString(context.getAssets(), P1Constants.BOOTSTRAP_ASSET);
+            String shell = "set -e; umask 077; mkdir -p "
+                    + "/data/data/com.termux/files/home/.local/lib/serialusb; "
+                    + "cat > '" + B1_STAGE_RUNNER_PATH + "'; "
+                    + "chmod 755 '" + B1_STAGE_RUNNER_PATH + "'; "
+                    + "exec '" + B1_STAGE_RUNNER_PATH + "' '" + requestId + "' '" + operationId + "'";
             Intent intent = new Intent();
             intent.setComponent(new ComponentName(TERMUX_PKG, TERMUX_RUN_COMMAND_SERVICE));
             intent.setAction(TERMUX_RUN_COMMAND_ACTION);
             intent.putExtra(EXTRA_COMMAND_PATH, P1Constants.TERMUX_BASH);
-            intent.putExtra(EXTRA_ARGUMENTS, new String[] {"-s", requestId, operationId});
+            intent.putExtra(EXTRA_ARGUMENTS, new String[] {"-c", shell});
             intent.putExtra(EXTRA_STDIN, script);
             intent.putExtra(EXTRA_BACKGROUND, true);
             intent.putExtra(EXTRA_WORKDIR, "/data/data/com.termux/files/home");

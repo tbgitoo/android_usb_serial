@@ -37,6 +37,19 @@ android {
     }
 }
 
+def p1ScriptsDir = file("${projectDir}/../../scripts/p1")
+def p1AssetsDir = file("${projectDir}/src/main/assets/p1")
+
+tasks.register('syncP1Assets', Copy) {
+    description = 'Copy scripts/p1 into APK assets (source of truth for maintainer shell).'
+    from(p1ScriptsDir) {
+        include 'p1-bootstrap-runner.sh', 'p1-query-op.sh'
+    }
+    into(p1AssetsDir)
+}
+
+tasks.named('preBuild').configure { dependsOn 'syncP1Assets' }
+
 dependencies {
     implementation libs.activity.ktx
     implementation libs.appcompat

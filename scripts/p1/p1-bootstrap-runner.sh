@@ -7,8 +7,6 @@ readonly P1_ROOT="${HOME}/.android_usb_serial/p1-test"
 readonly OP_FILE="${P1_ROOT}/op.json"
 readonly MARKER="${P1_ROOT}/bootstrap-marker.txt"
 readonly ACTION="com.tb.serialusbmanager.transport.SERIALUSB_TERMUX_RESPONSE"
-readonly MAX_STDIN=8192
-
 REQUEST_ID="${1:?missing request_id}"
 OPERATION_ID="${2:-}"
 AM="${PREFIX:-/data/data/com.termux/files/usr/bin}/bin/am"
@@ -82,10 +80,7 @@ fi
 started="$(now_iso)"
 write_op_atomic "{\"operation_id\":\"$OPERATION_ID\",\"request_id\":\"$REQUEST_ID\",\"op\":\"p1_bootstrap\",\"bootstrap_version\":\"$BOOTSTRAP_VERSION\",\"state\":\"running\",\"started_at\":\"$started\",\"updated_at\":\"$started\"}"
 
-# Optional stdin JSON (bounded) — ignored except for logging; content must not override paths.
-if [[ ! -t 0 ]]; then
-    head -c "$MAX_STDIN" >/dev/null || true
-fi
+# Do not read stdin: B1 uses bash -s (stdin is the script body); B2 may leave fd 0 open (ignore).
 
 printf '%s %s\n' "$BOOTSTRAP_VERSION" "$REQUEST_ID" >"$MARKER"
 chmod 600 "$MARKER"
