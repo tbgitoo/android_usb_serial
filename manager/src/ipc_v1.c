@@ -1,4 +1,5 @@
 #include "ipc_v1.h"
+#include "stage1_refresh.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -195,12 +196,56 @@ int ipc_format_list_ports_ok(char *buf, size_t buflen, const char *id, int provi
     return (n < 0 || (size_t)n >= buflen) ? -1 : n;
 }
 
-int ipc_format_get_status_ok(char *buf, size_t buflen, const char *id) {
-    int n = snprintf(buf, buflen,
-                     "{\"ipc_version\":1,\"id\":\"%s\",\"ok\":true,\"result\":{\"devices\":[],"
-                     "\"summary\":{\"active\":0,\"pending\":0}}}\n",
-                     id);
-    return (n < 0 || (size_t)n >= buflen) ? -1 : n;
+static const char *ipc_state_str(device_ipc_state_t s) {
+    switch (s) {
+    case DS_CANDIDATE:
+        return "candidate";
+    case DS_NOT_SERIAL_CAPABLE:
+        return "not_serial_capable";
+    case DS_DISCONNECTED:
+        return "disconnected";
+    default:
+        return "unknown";
+    }
+}
+
+int ipc_format_get_status_snapshot(char *buf, size_t buflen, const char *id,
+                                   const device_snapshot_t *snap, const char *filter_usb_path) {
+    if (snap == NULL) {
+        return -1;
+    }
+    int off = snprintf(buf, buflen,
+                       "{\"ipc_version\":1,\"id\":\"%s\",\"ok\":true,\"result\":{\"devices\":[", id);
+    if (off < 0 || (size_t)off >= buflen) {
+        return -1;
+    }
+    int written = 0;
+    for (int i = 0; i < snap->count; i++) {
+        const device_row_t *r = &snap->rows[i];
+        if (filter_usb_path != NULL && filter_usb_path[0] != '\0' &&
+            strcmp(r->usb_path, filter_usb_path) != 0) {
+            continue;
+        }
+        int n = snprintf(
+            buf + off, buflen - (size_t)off,
+            "%s{\"usb_path\":\"%s\",\"vid\":\"%s\",\"pid\":\"%s\",\"state\":\"%s\","
+            "\"registration_id\":\"\",\"pty_path\":\"\",\"updated_at\":\"%s\",\"last_error\":\"%s\"}",
+            written ? "," : "", r->usb_path, r->vid, r->pid, ipc_state_str(r->state), r->updated_at,
+            r->last_error);
+        if (n < 0 || (size_t)(off + n) >= buflen) {
+            return -1;
+        }
+        off += n;
+        written++;
+    }
+    if (filter_usb_path != NULL && filter_usb_path[0] != '\0' && written == 0) {
+        return -2;
+    }
+    int n = snprintf(buf + off, buflen - (size_t)off, "],\"summary\":{\"active\":0,\"pending\":0}}}\n");
+    if (n < 0 || (size_t)(off + n) >= buflen) {
+        return -1;
+    }
+    return off + n;
 }
 
 int ipc_format_get_status_not_found(char *buf, size_t buflen, const char *id, const char *usb_path) {
@@ -235,17 +280,23 @@ int ipc_dispatch_client_request(const ipc_request_t *req, char *out_buf, size_t 
         return ipc_format_ping_ok(out_buf, out_buflen, req->id, uptime);
     }
     if (strcmp(req->method, "GET_STATUS") == 0) {
-        if (req->has_usb_path && req->usb_path[0] != '\0') {
+        device_snapshot_t snap;
+        device_state_get_snapshot(&snap);
+        const char *filter = (req->has_usb_path && req->usb_path[0] != '\0') ? req->usb_path : NULL;
+        int gs = ipc_format_get_status_snapshot(out_buf, out_buflen, req->id, &snap, filter);
+        if (gs == -2) {
             return ipc_format_get_status_not_found(out_buf, out_buflen, req->id, req->usb_path);
         }
-        return ipc_format_get_status_ok(out_buf, out_buflen, req->id);
+        return gs;
     }
     if (strcmp(req->method, "LIST_PORTS") == 0) {
         if (req->provision < 0) {
             return ipc_format_error(out_buf, out_buflen, IPC_VERSION, req->id, "invalid_request",
                                     "LIST_PORTS requires params.provision");
         }
-        /* A6-B: no Stage 1/2; provision=true returns immediately with empty ports (A7 enqueues). */
+        if (req->provision) {
+            stage1_refresh_kick();
+        }
         const char *batch = req->has_provision_batch ? req->provision_batch : NULL;
         return ipc_format_list_ports_ok(out_buf, out_buflen, req->id, req->provision, batch);
     }

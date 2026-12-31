@@ -1,6 +1,8 @@
 #ifndef ANDROID_USB_SERIAL_IPC_V1_H
 #define ANDROID_USB_SERIAL_IPC_V1_H
 
+#include "device_state.h"
+
 #include <stddef.h>
 #include <stdint.h>
 #include <time.h>
@@ -42,8 +44,9 @@ int ipc_format_error(char *buf, size_t buflen, int ipc_version, const char *id, 
 int ipc_format_ping_ok(char *buf, size_t buflen, const char *id, int uptime_sec);
 int ipc_format_list_ports_ok(char *buf, size_t buflen, const char *id, int provision,
                              const char *provision_batch);
-int ipc_format_get_status_ok(char *buf, size_t buflen, const char *id);
 int ipc_format_get_status_not_found(char *buf, size_t buflen, const char *id, const char *usb_path);
+int ipc_format_get_status_snapshot(char *buf, size_t buflen, const char *id,
+                                   const device_snapshot_t *snap, const char *filter_usb_path);
 
 /**
  * Handle one complete client request line; writes response line into out_buf.

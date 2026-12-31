@@ -9,12 +9,16 @@
 
 /** Default relative to $HOME when env override unset. */
 #define MANAGER_DEFAULT_RUN_REL ".android_usb_serial/run"
+#define MANAGER_DEFAULT_STATE_REL ".android_usb_serial/state"
 
 /**
  * Resolve run directory: ANDROID_USB_SERIAL_RUN_DIR or $HOME/MANAGER_DEFAULT_RUN_REL.
  * Returns 0 on success; writes truncated path into buf.
  */
 int manager_resolve_run_dir(char *buf, size_t buflen);
+
+/** ANDROID_USB_SERIAL_STATE_DIR or $HOME/.android_usb_serial/state */
+int manager_resolve_state_dir(char *buf, size_t buflen);
 
 /**
  * Ensure run_dir exists with mode 0700.

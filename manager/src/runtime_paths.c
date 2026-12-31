@@ -45,6 +45,30 @@ int manager_resolve_run_dir(char *buf, size_t buflen) {
     return 0;
 }
 
+int manager_resolve_state_dir(char *buf, size_t buflen) {
+    const char *override = getenv("ANDROID_USB_SERIAL_STATE_DIR");
+    if (override != NULL && override[0] != '\0') {
+        if (strlen(override) >= buflen) {
+            errno = ENAMETOOLONG;
+            return -1;
+        }
+        strncpy(buf, override, buflen - 1);
+        buf[buflen - 1] = '\0';
+        return 0;
+    }
+    const char *home = getenv("HOME");
+    if (home == NULL || home[0] == '\0') {
+        errno = ENOENT;
+        return -1;
+    }
+    int n = snprintf(buf, buflen, "%s/%s", home, MANAGER_DEFAULT_STATE_REL);
+    if (n < 0 || (size_t)n >= buflen) {
+        errno = ENAMETOOLONG;
+        return -1;
+    }
+    return 0;
+}
+
 int manager_ensure_run_dir(const char *run_dir) {
     struct stat st;
     if (stat(run_dir, &st) == 0) {

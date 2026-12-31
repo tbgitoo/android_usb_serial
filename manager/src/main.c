@@ -1,6 +1,8 @@
+#include "device_state.h"
 #include "ipc_server.h"
 #include "ipc_v1.h"
 #include "manager_runtime.h"
+#include "stage1_refresh.h"
 
 #include <errno.h>
 #include <signal.h>
@@ -87,6 +89,18 @@ int main(int argc, char **argv) {
         return 1;
     }
 
+    char state_dir[4096];
+    if (manager_resolve_state_dir(state_dir, sizeof(state_dir)) != 0) {
+        fprintf(stderr, "android_usb_serial manager: cannot resolve state directory\n");
+        close(listen_fd);
+        manager_cleanup_runtime_files(run_dir);
+        close(lock_fd);
+        return 1;
+    }
+    device_state_init();
+    device_state_load(state_dir);
+    stage1_refresh_init(state_dir);
+
     fprintf(stderr, "android_usb_serial manager: ready (pid %d, run_dir %s)\n", (int)getpid(), run_dir);
 
     if (ipc_server_run(listen_fd, &g_stop) != 0) {
@@ -94,9 +108,11 @@ int main(int argc, char **argv) {
     }
 
     fprintf(stderr, "android_usb_serial manager: shutting down\n");
+    stage1_refresh_shutdown();
     ipc_server_close_all();
     close(listen_fd);
     manager_cleanup_runtime_files(run_dir);
     close(lock_fd);
+    fprintf(stderr, "android_usb_serial manager: shutdown complete\n");
     return 0;
 }
