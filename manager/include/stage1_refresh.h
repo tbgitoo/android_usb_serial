@@ -3,8 +3,8 @@
 
 #include <stddef.h>
 
-/** Documented Stage 1 poll interval (A2: non-aggressive; aligned with reconcile cadence). */
-#define STAGE1_REFRESH_INTERVAL_SEC 30
+/** Default Stage 1 poll interval; override with ANDROID_USB_SERIAL_STAGE1_REFRESH_INTERVAL_SEC. */
+#define STAGE1_REFRESH_INTERVAL_SEC_DEFAULT 8
 #define STAGE1_EXEC_TIMEOUT_SEC 15
 
 void stage1_refresh_init(const char *state_dir);

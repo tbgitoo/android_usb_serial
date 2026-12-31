@@ -147,9 +147,36 @@ echo "--- LIST_PORTS provision=false ---"
 ipc '{"ipc_version":1,"id":"a8-lp0","method":"LIST_PORTS","params":{"provision":false}}'
 
 echo ""
-echo "=== Single provision=true (batch=$BATCH) ==="
-echo "Approve USB permission on the tablet if prompted."
+echo "=== Wait for CDC candidate (plug CPX if needed; stage1 ~4s refresh) ==="
+CANDIDATE_OK=0
+for _w in $(seq 1 30); do
+  GS_WAIT="$(ipc '{"ipc_version":1,"id":"a8-wait","method":"GET_STATUS","params":{}}')"
+  if echo "$GS_WAIT" | grep -q '"state":"candidate"'; then
+    CANDIDATE_OK=1
+    echo "$GS_WAIT"
+    break
+  fi
+  if echo "$GS_WAIT" | grep -qE '"state":"(pty_active|bridge_starting)"'; then
+    CANDIDATE_OK=1
+    echo "$GS_WAIT"
+    break
+  fi
+  sleep 2
+done
+if [[ "$CANDIDATE_OK" != "1" ]]; then
+  echo "WARN: No candidate yet — provision stays armed until replug (manager) or timeout."
+fi
+
+echo ""
+echo "=== provision=true (batch=$BATCH) ==="
+echo "Approve USB permission when prompted (after termux-usb -r runs)."
 ipc "{\"ipc_version\":1,\"id\":\"a8-lp1\",\"method\":\"LIST_PORTS\",\"params\":{\"provision\":true,\"provision_batch\":\"$BATCH\"}}"
+
+do_provision_if_candidate() {
+  local batch_retry="interactive-$(date -u +%Y%m%dT%H%M%SZ)-$$-r"
+  echo "--- Re-provision (candidate, no LIST_PORTS PTY) batch=$batch_retry ---"
+  ipc "{\"ipc_version\":1,\"id\":\"a8-lpR\",\"method\":\"LIST_PORTS\",\"params\":{\"provision\":true,\"provision_batch\":\"$batch_retry\"}}"
+}
 
 PTY_ACTIVE=0
 REG_ID=""
@@ -163,6 +190,9 @@ for n in $(seq 1 40); do
   LP="$(ipc '{"ipc_version":1,"id":"a8-lpm","method":"LIST_PORTS","params":{"provision":false}}')"
   echo "GET_STATUS: $GS"
   echo "LIST_PORTS: $LP"
+  if echo "$GS" | grep -q '"state":"candidate"' && ! echo "$LP" | grep -q '"/dev/pts/'; then
+    do_provision_if_candidate "$GS"
+  fi
   if echo "$GS" | grep -q '"state":"pty_active"'; then
     PTY_ACTIVE=1
   fi

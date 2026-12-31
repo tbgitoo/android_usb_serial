@@ -7,6 +7,8 @@
 #define PROVISION_AUTH_TIMEOUT_SEC 120
 /** A2 bridge_starting without REGISTER_BRIDGE (A7 partial). */
 #define PROVISION_BRIDGE_STARTING_TIMEOUT_SEC 180
+/** Max time LIST_PORTS may stay provision-armed waiting for stage1 / replug (seconds). */
+#define PROVISION_BATCH_ARM_TIMEOUT_SEC 130
 
 void provision_init(const char *state_dir);
 

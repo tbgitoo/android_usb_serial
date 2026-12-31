@@ -80,4 +80,7 @@ int device_state_clear_registration(const char *usb_path, device_ipc_state_t new
                                     const char *last_error);
 void device_state_mark_socket_lost(const char *registration_id);
 
+/** Downgrade persisted bridge rows with no live process/PTY (startup or after manager shutdown). */
+void device_state_reconcile_no_live_bridge(const char *reason);
+
 #endif

@@ -319,6 +319,9 @@ int ipc_format_get_status_snapshot(char *buf, size_t buflen, const char *id,
     int written = 0;
     for (int i = 0; i < snap->count; i++) {
         const device_row_t *r = &snap->rows[i];
+        if (r->state == DS_DISCONNECTED) {
+            continue;
+        }
         if (filter_usb_path != NULL && filter_usb_path[0] != '\0' &&
             strcmp(r->usb_path, filter_usb_path) != 0) {
             continue;

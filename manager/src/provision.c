@@ -1,5 +1,6 @@
 #include "provision.h"
 
+#include "bridge_registry.h"
 #include "device_state.h"
 
 #include <errno.h>
@@ -9,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 static char g_state_dir[4096];
@@ -18,6 +20,7 @@ static char g_bridge_lib_dir[4096];
 static char g_launcher_override[4096];
 static int g_shutdown;
 static int g_batch_armed;
+static time_t g_batch_armed_at;
 static char g_current_batch[96];
 static int g_auth_timeout_sec = PROVISION_AUTH_TIMEOUT_SEC;
 static int g_bridge_timeout_sec = PROVISION_BRIDGE_STARTING_TIMEOUT_SEC;
@@ -45,6 +48,7 @@ void provision_init(const char *state_dir) {
     }
     g_shutdown = 0;
     g_batch_armed = 0;
+    g_batch_armed_at = 0;
     g_current_batch[0] = '\0';
     g_launcher_override[0] = '\0';
     read_timeout_env();
@@ -216,7 +220,14 @@ static int should_skip_provision(const device_row_t *row, const char *batch) {
 
 static int eligible_candidate(const device_row_t *row) {
     if (row->state == DS_PTY_ACTIVE) {
-        return 0;
+        if (row->registration_id[0] != '\0' &&
+            bridge_registry_is_port_exportable(row->registration_id)) {
+            return 0;
+        }
+        return 1;
+    }
+    if (row->state == DS_STALE) {
+        return 1;
     }
     if (row->state == DS_CANDIDATE) {
         return 1;
@@ -239,7 +250,12 @@ static void start_one_candidate(const char *usb_path, const char *batch) {
         return;
     }
     if (device_state_find_path(usb_path, &row) == 0 && row.state == DS_PTY_ACTIVE) {
-        return;
+        if (row.registration_id[0] != '\0' &&
+            bridge_registry_is_port_exportable(row.registration_id)) {
+            return;
+        }
+        device_state_clear_registration(usb_path, DS_CANDIDATE, "stale_pty_reprovision");
+        device_state_find_path(usb_path, &row);
     }
     if (device_state_find_path(usb_path, &row) != 0) {
         strncpy(row.vid, "0x0000", sizeof(row.vid));
@@ -260,17 +276,25 @@ static void start_one_candidate(const char *usb_path, const char *batch) {
 static void process_batch(void) {
     device_snapshot_t snap;
     device_state_get_snapshot(&snap);
+    int started = 0;
+    int had_eligible = 0;
     for (int i = 0; i < snap.count; i++) {
         const device_row_t *row = &snap.rows[i];
         if (!eligible_candidate(row)) {
             continue;
         }
+        had_eligible = 1;
         if (should_skip_provision(row, g_current_batch)) {
             continue;
         }
         start_one_candidate(row->usb_path, g_current_batch);
+        started = 1;
     }
-    g_batch_armed = 0;
+    /* Stay armed across stage1 refresh / unplug→replug until we launch or dedupe skips all eligible rows. */
+    if (started || had_eligible) {
+        g_batch_armed = 0;
+        g_batch_armed_at = 0;
+    }
 }
 
 static void handle_launcher_exit(pid_t pid, int status) {
@@ -356,6 +380,7 @@ void provision_request_batch(const char *provision_batch) {
         snprintf(g_current_batch, sizeof(g_current_batch), "batch-%ld", (long)time(NULL));
     }
     g_batch_armed = 1;
+    g_batch_armed_at = time(NULL);
 }
 
 void provision_tick(void) {
@@ -364,12 +389,18 @@ void provision_tick(void) {
     if (g_shutdown || !g_batch_armed) {
         return;
     }
+    if (g_batch_armed_at != 0 && (time(NULL) - g_batch_armed_at) >= PROVISION_BATCH_ARM_TIMEOUT_SEC) {
+        g_batch_armed = 0;
+        g_batch_armed_at = 0;
+        return;
+    }
     process_batch();
 }
 
 void provision_shutdown(void) {
     g_shutdown = 1;
     g_batch_armed = 0;
+    g_batch_armed_at = 0;
     device_snapshot_t snap;
     device_state_get_snapshot(&snap);
     for (int i = 0; i < snap.count; i++) {
@@ -393,6 +424,7 @@ void provision_shutdown(void) {
         }
         usleep(50000);
     }
+    device_state_reconcile_no_live_bridge("manager_shutdown");
 }
 
 int provision_active_launchers(void) {

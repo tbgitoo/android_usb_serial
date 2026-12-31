@@ -23,6 +23,22 @@ static time_t g_child_started;
 static time_t g_last_refresh_start;
 static char g_accum[USB_ENUM_MAX_JSON + 4];
 static size_t g_accum_len;
+static int g_refresh_interval_sec = STAGE1_REFRESH_INTERVAL_SEC_DEFAULT;
+
+static void read_refresh_interval_env(void) {
+    const char *e = getenv("ANDROID_USB_SERIAL_STAGE1_REFRESH_INTERVAL_SEC");
+    if (e == NULL || e[0] == '\0') {
+        return;
+    }
+    int v = atoi(e);
+    if (v < 3) {
+        v = 3;
+    }
+    if (v > 120) {
+        v = 120;
+    }
+    g_refresh_interval_sec = v;
+}
 
 static void resolve_default_executable(void) {
     const char *override = getenv("ANDROID_USB_SERIAL_SERIALUSB_LIST");
@@ -49,6 +65,7 @@ void stage1_refresh_init(const char *state_dir) {
         strncpy(g_state_dir, state_dir, sizeof(g_state_dir) - 1);
     }
     resolve_default_executable();
+    read_refresh_interval_env();
     g_child_pid = -1;
     g_read_fd = -1;
     g_accum_len = 0;
@@ -176,8 +193,15 @@ static void poll_child(void) {
 }
 
 void stage1_refresh_kick(void) {
-    if (g_child_pid <= 0) {
-        g_last_refresh_start = 0;
+    if (g_child_pid > 0) {
+        return;
+    }
+    g_last_refresh_start = 0;
+    if (getenv("ANDROID_USB_SERIAL_DISABLE_REFRESH") != NULL) {
+        return;
+    }
+    if (access(g_exec_path, X_OK) == 0) {
+        start_refresh_process();
     }
 }
 
@@ -190,7 +214,7 @@ void stage1_refresh_tick(void) {
     if (g_child_pid > 0) {
         return;
     }
-    if (g_last_refresh_start == 0 || (now - g_last_refresh_start) >= STAGE1_REFRESH_INTERVAL_SEC) {
+    if (g_last_refresh_start == 0 || (now - g_last_refresh_start) >= g_refresh_interval_sec) {
         if (access(g_exec_path, X_OK) != 0) {
             if (g_last_refresh_start == 0) {
                 device_state_note_refresh_error("serialusb-list not executable");

@@ -4,6 +4,7 @@
 #include "provision.h"
 
 #include <errno.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -387,6 +388,28 @@ int device_state_set_provision_state(const char *usb_path, device_ipc_state_t st
     return device_state_save(NULL);
 }
 
+static int proc_alive(pid_t pid) {
+    return pid > 0 && kill(pid, 0) == 0;
+}
+
+static int pty_usable(const char *pty_path) {
+    if (pty_path == NULL || pty_path[0] == '\0') {
+        return 0;
+    }
+    return access(pty_path, R_OK | W_OK) == 0;
+}
+
+/** True only when LIST_PORTS would export this row (live bridge IPC + usable PTY). */
+static int row_port_is_exportable(const device_row_t *r) {
+    if (r == NULL || r->state != DS_PTY_ACTIVE) {
+        return 0;
+    }
+    if (r->registration_id[0] == '\0') {
+        return 0;
+    }
+    return bridge_registry_is_port_exportable(r->registration_id);
+}
+
 int device_state_apply_classification(const enumeration_classification_t *classified) {
     if (classified == NULL) {
         return -1;
@@ -406,10 +429,16 @@ int device_state_apply_classification(const enumeration_classification_t *classi
             upsert_row(c, DS_NOT_SERIAL_CAPABLE);
         } else if (idx < 0) {
             upsert_row(c, DS_CANDIDATE);
-        } else if (g_rows[idx].state == DS_PTY_ACTIVE || g_rows[idx].state == DS_STALE) {
-            format_vid_pid(c->device.vendor_id, g_rows[idx].vid, sizeof(g_rows[idx].vid));
-            format_vid_pid(c->device.product_id, g_rows[idx].pid, sizeof(g_rows[idx].pid));
-            g_rows[idx].disconnected_at = 0;
+        } else if (g_rows[idx].state == DS_PTY_ACTIVE) {
+            if (row_port_is_exportable(&g_rows[idx])) {
+                format_vid_pid(c->device.vendor_id, g_rows[idx].vid, sizeof(g_rows[idx].vid));
+                format_vid_pid(c->device.product_id, g_rows[idx].pid, sizeof(g_rows[idx].pid));
+                g_rows[idx].disconnected_at = 0;
+            } else {
+                upsert_row(c, DS_CANDIDATE);
+            }
+        } else if (g_rows[idx].state == DS_STALE) {
+            upsert_row(c, DS_CANDIDATE);
         } else if (provision_in_flight_state(g_rows[idx].state)) {
             format_vid_pid(c->device.vendor_id, g_rows[idx].vid, sizeof(g_rows[idx].vid));
             format_vid_pid(c->device.product_id, g_rows[idx].pid, sizeof(g_rows[idx].pid));
@@ -452,7 +481,9 @@ int device_state_apply_classification(const enumeration_classification_t *classi
     }
     g_generation++;
     g_last_refresh_error[0] = '\0';
-    return device_state_save(NULL);
+    int rc = device_state_save(NULL);
+    device_state_reconcile_no_live_bridge("stage1_refresh");
+    return rc;
 }
 
 static void prune_disconnected(void) {
@@ -566,6 +597,34 @@ void device_state_mark_socket_lost(const char *registration_id) {
             g_generation++;
             device_state_save(NULL);
             return;
+        }
+    }
+}
+
+void device_state_reconcile_no_live_bridge(const char *reason) {
+    const char *why = (reason != NULL && reason[0] != '\0') ? reason : "no_live_bridge";
+    for (int i = 0; i < g_row_count; i++) {
+        device_row_t *r = &g_rows[i];
+        if (r->state == DS_PTY_ACTIVE) {
+            if (!row_port_is_exportable(r)) {
+                device_state_clear_registration(r->usb_path, DS_CANDIDATE, why);
+            }
+            continue;
+        }
+        if (r->state == DS_STALE) {
+            device_state_clear_registration(r->usb_path, DS_CANDIDATE, why);
+            continue;
+        }
+        if (r->state == DS_BRIDGE_STARTING) {
+            int bridge_live = proc_alive(r->bridge_pid) && pty_usable(r->pty_path);
+            int launcher_live = r->launcher_pid > 0 && proc_alive(r->launcher_pid);
+            if (!bridge_live && !launcher_live) {
+                device_state_clear_registration(r->usb_path, DS_CANDIDATE, why);
+            }
+            continue;
+        }
+        if (r->state == DS_AUTHORIZATION_PENDING && r->launcher_pid > 0 && !proc_alive(r->launcher_pid)) {
+            device_state_set_provision_state(r->usb_path, DS_CANDIDATE, why, "", 0);
         }
     }
 }

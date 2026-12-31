@@ -12,4 +12,5 @@ else
   export LD_LIBRARY_PATH="${ANDROID_USB_SERIAL_BRIDGE_LIB_DIR:-$HOME/.local/lib/android_usb_serial}:${LD_LIBRARY_PATH:-}"
 fi
 export LD_LIBRARY_PATH="${ANDROID_USB_SERIAL_BRIDGE_LIB_DIR:-$HOME/.local/lib/android_usb_serial}:${LD_LIBRARY_PATH:-}"
-exec "${ANDROID_USB_SERIAL_PTYSERIAL:-$HOME/.local/bin/ptyserial}" "$@"
+# Real binary (manager sets ANDROID_USB_SERIAL_PTYSERIAL to this wrapper for termux-usb -e).
+exec "${ANDROID_USB_SERIAL_PTYSERIAL_BIN:-$HOME/.local/bin/ptyserial}" "$@"

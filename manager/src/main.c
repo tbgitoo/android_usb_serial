@@ -105,6 +105,7 @@ int main(int argc, char **argv) {
     bridge_registry_init(state_dir);
     provision_init(state_dir);
     provision_configure_paths();
+    device_state_reconcile_no_live_bridge("startup_reconcile");
 
     fprintf(stderr, "android_usb_serial manager: ready (pid %d, run_dir %s)\n", (int)getpid(), run_dir);
 
