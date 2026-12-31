@@ -42,18 +42,33 @@ public final class RuntimeRequestReceiver extends BroadcastReceiver {
                     ok = RuntimeTransport.requestManagerStatus(app, requestId);
                 } else if (RuntimeConstants.ACTION_QUERY_OPERATION_RECORD.equals(action)) {
                     ok = RuntimeTransport.queryOperationRecord(app, requestId);
+                } else if (RuntimeConstants.ACTION_REQUEST_PROBE.equals(action)) {
+                    ok = RuntimeTransport.dispatchShortCtl(app, requestId, "probe");
+                } else if (RuntimeConstants.ACTION_REQUEST_VERIFY.equals(action)) {
+                    ok = RuntimeTransport.dispatchShortCtl(app, requestId, "verify");
+                } else if (RuntimeConstants.ACTION_REQUEST_INSTALL.equals(action)) {
+                    ok = RuntimeTransport.dispatchLongCtl(app, requestId, "install");
+                } else if (RuntimeConstants.ACTION_REQUEST_REPAIR.equals(action)) {
+                    ok = RuntimeTransport.dispatchLongCtl(app, requestId, "repair");
                 } else {
                     Log.w(TAG, "unknown action");
                     return;
                 }
                 Log.i(TAG, action + " dispatch ok=" + ok);
-                if (ok) {
+                if (ok && isShortOpAction(action)) {
                     scheduleShortTimeoutWatch(requestId);
                 }
             } finally {
                 pending.finish();
             }
         });
+    }
+
+    private static boolean isShortOpAction(String action) {
+        return RuntimeConstants.ACTION_REQUEST_MANAGER_STATUS.equals(action)
+                || RuntimeConstants.ACTION_QUERY_OPERATION_RECORD.equals(action)
+                || RuntimeConstants.ACTION_REQUEST_PROBE.equals(action)
+                || RuntimeConstants.ACTION_REQUEST_VERIFY.equals(action);
     }
 
     private static void scheduleShortTimeoutWatch(String requestId) {

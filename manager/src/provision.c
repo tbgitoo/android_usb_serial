@@ -90,7 +90,6 @@ void provision_configure_paths(void) {
     lib_default[0] = '\0';
     if (prefix != NULL) {
         snprintf(termux_default, sizeof(termux_default), "%s/bin/termux-usb", prefix);
-        snprintf(lib_default, sizeof(lib_default), "%s/../experiments/bridge/bin", getenv("HOME") ? getenv("HOME") : "");
     }
     const char *home = getenv("HOME");
     if (home != NULL) {
@@ -98,19 +97,7 @@ void provision_configure_paths(void) {
         if (access(pty_default, X_OK) != 0) {
             snprintf(pty_default, sizeof(pty_default), "%s/.local/bin/ptyserial", home);
         }
-        if (access(pty_default, X_OK) != 0) {
-            snprintf(pty_default, sizeof(pty_default), "%s/git/android_usb_serial/bridge/bin/ptyserial", home);
-        }
-        if (access(pty_default, X_OK) != 0) {
-            snprintf(pty_default, sizeof(pty_default), "%s/experiments/bridge/bin/ptyserial", home);
-        }
         snprintf(lib_default, sizeof(lib_default), "%s/.local/lib/android_usb_serial", home);
-        if (access(lib_default, R_OK) != 0) {
-            snprintf(lib_default, sizeof(lib_default), "%s/git/android_usb_serial/bridge/bin", home);
-        }
-        if (access(lib_default, R_OK) != 0) {
-            snprintf(lib_default, sizeof(lib_default), "%s/experiments/bridge/bin", home);
-        }
     }
     resolve_path_env(g_termux_usb, sizeof(g_termux_usb), "ANDROID_USB_SERIAL_TERMUX_USB", termux_default);
     resolve_path_env(g_ptyserial, sizeof(g_ptyserial), "ANDROID_USB_SERIAL_PTYSERIAL", pty_default);

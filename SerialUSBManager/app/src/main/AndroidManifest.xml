@@ -99,6 +99,10 @@
             <intent-filter>
                 <action android:name="com.tb.serialusbmanager.runtime.REQUEST_MANAGER_STATUS" />
                 <action android:name="com.tb.serialusbmanager.runtime.QUERY_OPERATION_RECORD" />
+                <action android:name="com.tb.serialusbmanager.runtime.REQUEST_PROBE" />
+                <action android:name="com.tb.serialusbmanager.runtime.REQUEST_VERIFY" />
+                <action android:name="com.tb.serialusbmanager.runtime.REQUEST_INSTALL" />
+                <action android:name="com.tb.serialusbmanager.runtime.REQUEST_REPAIR" />
             </intent-filter>
         </receiver>
 

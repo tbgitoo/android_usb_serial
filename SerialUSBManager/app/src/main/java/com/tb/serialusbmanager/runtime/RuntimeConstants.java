@@ -23,6 +23,14 @@ public final class RuntimeConstants {
             "com.tb.serialusbmanager.runtime.REQUEST_MANAGER_STATUS";
     public static final String ACTION_QUERY_OPERATION_RECORD =
             "com.tb.serialusbmanager.runtime.QUERY_OPERATION_RECORD";
+    public static final String ACTION_REQUEST_PROBE =
+            "com.tb.serialusbmanager.runtime.REQUEST_PROBE";
+    public static final String ACTION_REQUEST_VERIFY =
+            "com.tb.serialusbmanager.runtime.REQUEST_VERIFY";
+    public static final String ACTION_REQUEST_INSTALL =
+            "com.tb.serialusbmanager.runtime.REQUEST_INSTALL";
+    public static final String ACTION_REQUEST_REPAIR =
+            "com.tb.serialusbmanager.runtime.REQUEST_REPAIR";
     public static final String ACTION_MAINTAINER_REQUEST =
             "com.tb.serialusbmanager.runtime.RUNTIME_MAINTAINER_REQUEST";
 

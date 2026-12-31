@@ -54,9 +54,20 @@ public final class RuntimeTransport {
         return "status".equals(op)
                 || "operation_record".equals(op)
                 || "probe".equals(op)
+                || "verify".equals(op)
+                || "install".equals(op)
+                || "repair".equals(op)
                 || "version".equals(op)
                 || "i2_simulate_long".equals(op)
                 || "i2_simulate_complete".equals(op);
+    }
+
+    public static boolean dispatchLongCtl(Context context, String requestId, String op) {
+        return dispatchCtl(context, requestId, op, null, false);
+    }
+
+    public static boolean dispatchShortCtl(Context context, String requestId, String op) {
+        return dispatchCtl(context, requestId, op, null, true);
     }
 
     private static Intent baseRunCommandIntent() {

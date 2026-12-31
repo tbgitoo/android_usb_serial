@@ -49,13 +49,6 @@ static void resolve_default_executable(void) {
     const char *home = getenv("HOME");
     if (home != NULL) {
         snprintf(g_exec_path, sizeof(g_exec_path), "%s/.local/bin/serialusb-list", home);
-        if (access(g_exec_path, X_OK) == 0) {
-            return;
-        }
-        snprintf(g_exec_path, sizeof(g_exec_path), "%s/experiments/serialusb-a4t/serialusb-list", home);
-        if (access(g_exec_path, X_OK) == 0) {
-            return;
-        }
     }
     strncpy(g_exec_path, "serialusb-list", sizeof(g_exec_path) - 1);
 }

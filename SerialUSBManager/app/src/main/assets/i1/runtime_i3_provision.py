@@ -1,0 +1,444 @@
+#!/data/data/com.termux/files/usr/bin/env python3
+"""A10.1-I3 USB runtime provisioning (Termux). Invoked by serialusb-runtimectl."""
+from __future__ import annotations
+
+import datetime
+import hashlib
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import uuid
+from typing import Any, Dict, List, Optional, Tuple
+
+RUNTIMECTL_VERSION = os.environ.get("RUNTIMECTL_VERSION", "i3-0.1.0")
+PIN_BASENAME = "runtime-source-pin.json"
+
+UUID_RE = re.compile(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-"
+    r"[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+)
+LONG_OPS = frozenset({"install", "repair", "i2_simulate_long"})
+UNRESOLVED = frozenset({"pending", "running", "interrupted_or_unknown"})
+
+# --- paths ---
+
+
+def home() -> str:
+    return os.environ.get("HOME", "/data/data/com.termux/files/home")
+
+
+def paths() -> Dict[str, str]:
+    h = home()
+    prefix = os.environ.get("PREFIX", "/data/data/com.termux/files/usr")
+    return {
+        "git_root": os.path.join(h, "git", "android_usb_serial"),
+        "local_bin": os.path.join(h, ".local", "bin"),
+        "local_lib": os.path.join(h, ".local", "lib", "android_usb_serial"),
+        "serialusb_lib": os.path.join(h, ".local", "lib", "serialusb"),
+        "run_dir": os.path.join(h, ".android_usb_serial", "run"),
+        "state_dir": os.path.join(h, ".android_usb_serial", "state"),
+        "staging_root": os.path.join(h, ".android_usb_serial", "staging"),
+        "backup_root": os.path.join(h, ".android_usb_serial", "backups"),
+        "config_dir": os.path.join(h, ".config", "android_usb_serial"),
+        "manifest": os.path.join(h, ".config", "android_usb_serial", "runtime-manifest.json"),
+        "op_file": os.path.join(h, ".android_usb_serial", "state", "runtimectl-op.json"),
+        "sock": os.environ.get(
+            "ANDROID_USB_SERIAL_MANAGER_SOCK",
+            os.path.join(h, ".android_usb_serial", "run", "manager.sock"),
+        ),
+        "pin_embedded": os.path.join(h, ".local", "lib", "serialusb", PIN_BASENAME),
+        "pin_repo": None,  # filled from git_root
+    }
+
+
+def component_map(p: Dict[str, str]) -> List[Dict[str, Any]]:
+    g = p["git_root"]
+    return [
+        {
+            "id": "manager",
+            "dest": os.path.join(p["local_bin"], "android_usb_serial_manager"),
+            "src": os.path.join(g, "manager", "bin", "android_usb_serial_manager"),
+            "mode": 0o755,
+            "native": True,
+        },
+        {
+            "id": "ptyserial",
+            "dest": os.path.join(p["local_bin"], "ptyserial"),
+            "src": os.path.join(g, "bridge", "ptyserial"),
+            "mode": 0o755,
+            "native": True,
+        },
+        {
+            "id": "libusbuart",
+            "dest": os.path.join(p["local_lib"], "libusbuart.so"),
+            "src": os.path.join(g, "bridge", "bin", "libusbuart.so"),
+            "mode": 0o644,
+            "native": True,
+        },
+        {
+            "id": "ptyserial_launcher",
+            "dest": os.path.join(p["local_bin"], "ptyserial-launch.sh"),
+            "src": os.path.join(g, "manager", "scripts", "ptyserial-launch.sh"),
+            "mode": 0o755,
+            "native": False,
+        },
+        {
+            "id": "serialusb_list",
+            "dest": os.path.join(p["local_bin"], "serialusb-list"),
+            "src": os.path.join(g, "scripts", "serialusb-list"),
+            "mode": 0o755,
+            "native": False,
+        },
+        {
+            "id": "serialusb_receiver",
+            "dest": os.path.join(p["serialusb_lib"], "serialusb-receiver"),
+            "src": os.path.join(g, "scripts", "serialusb-receiver"),
+            "mode": 0o755,
+            "native": False,
+        },
+        {
+            "id": "pin_file",
+            "dest": p["pin_embedded"],
+            "src": os.path.join(g, "scripts", "serialusb", PIN_BASENAME),
+            "mode": 0o644,
+            "native": False,
+        },
+    ]
+
+
+def now_iso() -> str:
+    return (
+        datetime.datetime.now(datetime.timezone.utc)
+        .replace(microsecond=0)
+        .isoformat()
+        .replace("+00:00", "Z")
+    )
+
+
+def sha256_file(path: str) -> Optional[str]:
+    if not os.path.isfile(path):
+        return None
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def atomic_write_json(path: str, doc: dict, mode: int = 0o600) -> None:
+    parent = os.path.dirname(path)
+    os.makedirs(parent, mode=0o700, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".atomic.", dir=parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(doc, f, separators=(",", ":"))
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+
+
+def load_pin(p: Dict[str, str]) -> dict:
+    for candidate in (
+        p["pin_embedded"],
+        os.path.join(p["git_root"], "scripts", "serialusb", PIN_BASENAME),
+    ):
+        if os.path.isfile(candidate):
+            with open(candidate, encoding="utf-8") as f:
+                return json.load(f)
+    raise FileNotFoundError("runtime source pin missing")
+
+
+def git_head(git_root: str) -> str:
+    out = subprocess.check_output(
+        ["git", "-C", git_root, "rev-parse", "HEAD"], text=True
+    ).strip()
+    return out
+
+
+def git_clean_enough(git_root: str) -> bool:
+    out = subprocess.run(
+        ["git", "-C", git_root, "status", "--porcelain"], capture_output=True, text=True
+    )
+  # allow untracked scripts/i* maintainer dirs; block modified tracked native tree
+    lines = [ln for ln in out.stdout.splitlines() if ln.strip()]
+    for ln in lines:
+        if ln.startswith("?? "):
+            continue
+        if "scripts/p1/" in ln or "scripts/i1/" in ln or "scripts/i2/" in ln:
+            continue
+        return False
+    return True
+
+
+def manager_running(sock: str) -> bool:
+    return os.path.exists(sock)
+
+
+def ipc_ping(sock: str) -> bool:
+    try:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(3.0)
+        s.connect(sock)
+        s.sendall(
+            b'{"ipc_version":1,"id":"probe","method":"PING","params":{}}\n'
+        )
+        buf = b""
+        while b"\n" not in buf:
+            chunk = s.recv(4096)
+            if not chunk:
+                break
+            buf += chunk
+        s.close()
+        if not buf:
+            return False
+        doc = json.loads(buf.decode().strip())
+        return bool(doc.get("ok"))
+    except OSError:
+        return False
+
+
+def probe_result(p: Dict[str, str]) -> dict:
+    comps = component_map(p)
+    installed = {}
+    for c in comps:
+        installed[c["id"]] = {
+            "path": c["dest"],
+            "present": os.path.isfile(c["dest"]),
+            "sha256": sha256_file(c["dest"]),
+            "executable": os.access(c["dest"], os.X_OK) if os.path.isfile(c["dest"]) else False,
+        }
+    manifest = None
+    if os.path.isfile(p["manifest"]):
+        with open(p["manifest"], encoding="utf-8") as f:
+            manifest = json.load(f)
+    pin = None
+    pin_err = None
+    try:
+        pin = load_pin(p)
+    except OSError as e:
+        pin_err = str(e)
+    head = None
+    head_err = None
+    if os.path.isdir(os.path.join(p["git_root"], ".git")):
+        try:
+            head = git_head(p["git_root"])
+        except subprocess.CalledProcessError as e:
+            head_err = str(e)
+    return {
+        "runtimectl_version": RUNTIMECTL_VERSION,
+        "installed": installed,
+        "manifest_present": manifest is not None,
+        "manifest": manifest,
+        "source_pin": pin,
+        "source_pin_error": pin_err,
+        "git_head": head,
+        "git_head_error": head_err,
+        "manager_sock_present": os.path.exists(p["sock"]),
+        "manager_running_reachable": ipc_ping(p["sock"]) if os.path.exists(p["sock"]) else False,
+    }
+
+
+def verify_result(p: Dict[str, str]) -> Tuple[bool, dict]:
+    pr = probe_result(p)
+    errors: List[str] = []
+    pin = pr.get("source_pin")
+    if not pin:
+        errors.append("missing_pin")
+    else:
+        if pr.get("git_head") and pin.get("commit") != pr["git_head"]:
+            errors.append("pin_checkout_mismatch")
+    for c in component_map(p):
+        inst = pr["installed"][c["id"]]
+        if not inst["present"]:
+            errors.append(f"missing:{c['id']}")
+        elif c["mode"] == 0o755 and not inst["executable"]:
+            errors.append(f"not_executable:{c['id']}")
+    manifest = pr.get("manifest")
+    if manifest:
+        for comp in manifest.get("components", []):
+            cid = comp.get("id")
+            expect = comp.get("sha256")
+            actual = pr["installed"].get(cid, {}).get("sha256")
+            if expect and actual and expect != actual:
+                errors.append(f"sha_mismatch:{cid}")
+    ok = len(errors) == 0
+    return ok, {"probe": pr, "errors": errors, "healthy": ok}
+
+
+def run_make(git_root: str, clean: bool) -> None:
+    env = os.environ.copy()
+    env.setdefault("TMPDIR", os.path.join(env.get("PREFIX", ""), "tmp"))
+    if clean:
+        subprocess.check_call(["make", "clean", "all"], cwd=os.path.join(git_root, "manager"), env=env)
+        subprocess.check_call(["make", "clean", "ptyserial"], cwd=os.path.join(git_root, "bridge"), env=env)
+    else:
+        subprocess.check_call(["make", "all"], cwd=os.path.join(git_root, "manager"), env=env)
+        subprocess.check_call(["make", "ptyserial"], cwd=os.path.join(git_root, "bridge"), env=env)
+
+
+def build_manifest(p: Dict[str, str], pin: dict, activation: dict) -> dict:
+    clang = subprocess.getoutput("clang++ --version").split("\n", 1)[0]
+    comps = []
+    for c in component_map(p):
+        comps.append(
+            {
+                "id": c["id"],
+                "path": c["dest"],
+                "sha256": sha256_file(c["dest"]),
+            }
+        )
+    ok, ver = verify_result(p)
+    return {
+        "schema_version": 1,
+        "remote_url": pin.get("remote_url"),
+        "commit": pin.get("commit"),
+        "runtimectl_version": RUNTIMECTL_VERSION,
+        "build_config_id": pin.get("build_config_id", "termux-aarch64-clang"),
+        "native_compiler": clang,
+        "components": comps,
+        "last_verify": {"at": now_iso(), "ok": ok},
+        "activation": activation,
+    }
+
+
+def backup_files(p: Dict[str, str], backup_dir: str, comps: List[dict]) -> None:
+    os.makedirs(backup_dir, mode=0o700, exist_ok=True)
+    for c in comps:
+        if os.path.isfile(c["dest"]):
+            shutil.copy2(c["dest"], os.path.join(backup_dir, os.path.basename(c["dest"])))
+
+
+def restore_backup(backup_dir: str, comps: List[dict]) -> None:
+    for c in comps:
+        src = os.path.join(backup_dir, os.path.basename(c["dest"]))
+        if os.path.isfile(src):
+            shutil.copy2(src, c["dest"])
+
+
+def install_component(c: dict, staging_src: Optional[str] = None) -> None:
+    src = staging_src or c["src"]
+    if not os.path.isfile(src):
+        raise FileNotFoundError(src)
+    os.makedirs(os.path.dirname(c["dest"]), mode=0o700, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".inst.", dir=os.path.dirname(c["dest"]))
+    os.close(fd)
+    shutil.copy2(src, tmp)
+    os.chmod(tmp, c["mode"])
+    os.replace(tmp, c["dest"])
+
+
+def deploy_ctl_scripts(git_root: str, serialusb_lib: str) -> None:
+    os.makedirs(serialusb_lib, mode=0o700, exist_ok=True)
+    for name in (
+        "serialusb-runtimectl",
+        "serialusb_runtimectl_main.py",
+        "runtime_i3_provision.py",
+        "runtime-source-pin.json",
+    ):
+        src = os.path.join(git_root, "scripts", "serialusb", name)
+        dest = os.path.join(serialusb_lib, name)
+        if os.path.isfile(src):
+            shutil.copy2(src, dest)
+            if name.endswith(("-runtimectl", ".sh")) or name == "serialusb_runtimectl_main.py":
+                os.chmod(dest, 0o755)
+            elif name.endswith(".py"):
+                os.chmod(dest, 0o755)
+            else:
+                os.chmod(dest, 0o644)
+
+
+def install_or_repair(p: Dict[str, str], repair: bool, op_cb) -> Tuple[bool, dict]:
+    pin = load_pin(p)
+    git_root = p["git_root"]
+    if not os.path.isdir(git_root):
+        return False, {"code": "no_git_root", "message": git_root}
+    head = git_head(git_root)
+    if pin.get("commit") != head:
+        return False, {
+            "code": "pin_checkout_mismatch",
+            "message": f"pin {pin.get('commit')} != HEAD {head}",
+            "hint": "fetch and detached checkout FETCH_HEAD at pin without reset",
+        }
+    if not git_clean_enough(git_root):
+        return False, {"code": "checkout_not_clean", "message": "tracked tree dirty"}
+
+    ok_v, ver = verify_result(p)
+    if ok_v and not repair:
+        if os.path.isfile(p["manifest"]):
+            op_cb("manifest_skip", {})
+            return True, {
+                "already_satisfied": True,
+                "verify": ver,
+                "note": "installed artifacts match verify; no rebuild",
+            }
+        op_cb("manifest_adopt", {})
+        activation = {"native_binaries": "unchanged", "manager": "running_unchanged" if manager_running(p["sock"]) else "unknown"}
+        manifest = build_manifest(p, pin, activation)
+        atomic_write_json(p["manifest"], manifest, 0o600)
+        return True, {"manifest_adopted": True, "verify": ver}
+
+    op_cb("deploy_ctl", {})
+    deploy_ctl_scripts(git_root, p["serialusb_lib"])
+
+    op_cb("build", {"stage": "make"})
+    run_make(git_root, clean=repair)
+
+    comps = component_map(p)
+    staging = os.path.join(p["staging_root"], f"i3-{uuid.uuid4().hex[:12]}")
+    os.makedirs(staging, mode=0o700, exist_ok=True)
+
+    mgr_run = manager_running(p["sock"])
+    activation = {"manager": "running_unchanged" if mgr_run else "installed"}
+
+    replace_native = not mgr_run or repair
+    if mgr_run and not repair:
+        activation["native_binaries"] = "pending_restart"
+        comps_to_install = [c for c in comps if not c["native"]]
+    else:
+        activation["native_binaries"] = "installed"
+        comps_to_install = comps
+
+    backup_dir = os.path.join(p["backup_root"], now_iso().replace(":", ""))
+    op_cb("backup", {"path": backup_dir})
+    backup_files(p, backup_dir, comps_to_install)
+
+    try:
+        op_cb("install", {"count": len(comps_to_install)})
+        for c in comps_to_install:
+            install_component(c)
+        ok2, ver2 = verify_result(p)
+        if not ok2:
+            restore_backup(backup_dir, comps_to_install)
+            return False, {"code": "post_install_verify_failed", "verify": ver2}
+        manifest = build_manifest(p, pin, activation)
+        atomic_write_json(p["manifest"], manifest, 0o600)
+        return True, {
+            "installed": True,
+            "repair": repair,
+            "activation": activation,
+            "manifest_path": p["manifest"],
+            "verify": ver2,
+        }
+    except Exception as e:
+        try:
+            restore_backup(backup_dir, comps_to_install)
+        except OSError:
+            pass
+        return False, {"code": "install_failed", "message": str(e)}
+
+
+# --- runtimectl integration (op record + notify) reused from I2 ---
+
+if __name__ == "__main__":
+    print("use serialusb-runtimectl wrapper", file=sys.stderr)
+    sys.exit(2)
