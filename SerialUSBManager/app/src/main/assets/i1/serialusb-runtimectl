@@ -1,0 +1,51 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# A10.1-I1 canonical runtime control entry (read-only ops in I1).
+set -euo pipefail
+
+readonly RUNTIMECTL_VERSION="i1-0.1.0"
+readonly SELF="${BASH_SOURCE[0]:-$0}"
+
+REQUEST_ID="${1:?missing request_id}"
+OP="${2:?missing operation}"
+
+validate_request_id() {
+    [[ "$1" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$ ]]
+}
+
+json_escape() {
+    printf '%s' "$1" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))' 2>/dev/null \
+        || printf '%s' "$1"
+}
+
+if ! validate_request_id "$REQUEST_ID"; then
+    echo '{"ok":false,"error":{"code":"invalid_request_id","message":"request_id must be UUID v4"}}' >&2
+    exit 2
+fi
+
+case "$OP" in
+    version)
+        printf '{"ok":true,"request_id":"%s","op":"version","result":{"runtimectl_version":"%s"}}\n' \
+            "$REQUEST_ID" "$RUNTIMECTL_VERSION"
+        ;;
+    probe)
+        home="${HOME:-/data/data/com.termux/files/home}"
+        ctl_path="$home/.local/lib/serialusb/serialusb-runtimectl"
+        sock="$home/.android_usb_serial/run/manager.sock"
+        ctl_ok=false
+        sock_present=false
+        if [[ -x "$ctl_path" ]]; then
+            ctl_ok=true
+        fi
+        if [[ -S "$sock" || -e "$sock" ]]; then
+            sock_present=true
+        fi
+        printf '{"ok":true,"request_id":"%s","op":"probe","result":{"runtimectl_version":"%s","ctl_installed":%s,"manager_sock_present":%s}}\n' \
+            "$REQUEST_ID" "$RUNTIMECTL_VERSION" "$ctl_ok" "$sock_present"
+        ;;
+    *)
+        echo '{"ok":false,"error":{"code":"unsupported_operation","message":"op not allowed in I1"}}' >&2
+        exit 5
+        ;;
+esac
+
+exit 0

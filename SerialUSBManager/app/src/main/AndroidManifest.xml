@@ -67,6 +67,31 @@
             </intent-filter>
         </receiver>
 
+        <!-- A10.1-I1 production bootstrap (trusted runtimectl install). -->
+        <receiver
+            android:name=".bootstrap.I1BootstrapRequestReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.tb.serialusbmanager.bootstrap.ENSURE_RUNTIMECTL" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".bootstrap.I1MaintainerRequestReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.tb.serialusbmanager.bootstrap.I1_MAINTAINER_REQUEST" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".bootstrap.I1TermuxResponseReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.tb.serialusbmanager.transport.SERIALUSB_TERMUX_RESPONSE" />
+            </intent-filter>
+        </receiver>
+
     </application>
 
 </manifest>
