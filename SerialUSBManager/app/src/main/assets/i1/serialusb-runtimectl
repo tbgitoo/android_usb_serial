@@ -8,4 +8,7 @@ if [[ ! -f "$MAIN" ]]; then
   echo '{"ok":false,"error":{"code":"ctl_main_missing"}}' >&2
   exit 127
 fi
-exec python3 "$MAIN" "$@"
+REQUEST_ID="${1:?missing request_id}"
+OP="${2:?missing operation}"
+OP_ARG3="${3:-}"
+exec python3 "$MAIN" "$REQUEST_ID" "$OP" "$OP_ARG3"

@@ -9,7 +9,9 @@ import sys
 import tempfile
 import uuid
 
-request_id, op, op_arg3 = sys.argv[1:4]
+request_id = sys.argv[1]
+op = sys.argv[2]
+op_arg3 = sys.argv[3] if len(sys.argv) > 3 else ""
 ctl_version = os.environ.get("RUNTIMECTL_VERSION", "i3-0.1.0")
 script_dir = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, script_dir)
@@ -248,6 +250,18 @@ if op == "probe":
     print(json.dumps({"ok": True, "request_id": request_id, "op": op, "result": body}))
     notify("runtime_result", True, body)
     sys.exit(0)
+
+if op == "start_manager":
+    ok, body = ri3.start_manager_process(ri3.paths())
+    body["runtimectl_version"] = ctl_version
+    payload = {"ok": ok, "request_id": request_id, "op": op, "result": body}
+    if not ok and body.get("code"):
+        payload["error"] = {
+            k: body[k] for k in ("code", "message") if k in body
+        }
+    print(json.dumps(payload))
+    notify("runtime_result", ok, body if ok else payload.get("error", body))
+    sys.exit(0 if ok else 12)
 
 if op == "verify":
     ok, body = ri3.verify_result(ri3.paths())
