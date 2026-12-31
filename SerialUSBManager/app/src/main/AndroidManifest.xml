@@ -50,6 +50,23 @@
             </intent-filter>
         </receiver>
 
+        <!-- A10.1-P1 maintainer probe (SSH am broadcast; isolated Termux paths only). -->
+        <receiver
+            android:name=".p1.P1MaintainerRequestReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.tb.serialusbmanager.p1.MAINTAINER_REQUEST" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".p1.P1TermuxResponseReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.tb.serialusbmanager.transport.SERIALUSB_TERMUX_RESPONSE" />
+            </intent-filter>
+        </receiver>
+
     </application>
 
 </manifest>
