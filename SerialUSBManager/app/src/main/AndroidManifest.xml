@@ -92,6 +92,32 @@
             </intent-filter>
         </receiver>
 
+        <!-- A10.1-I2 production runtime transport (manager status + op record). -->
+        <receiver
+            android:name=".runtime.RuntimeRequestReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.tb.serialusbmanager.runtime.REQUEST_MANAGER_STATUS" />
+                <action android:name="com.tb.serialusbmanager.runtime.QUERY_OPERATION_RECORD" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".runtime.RuntimeMaintainerRequestReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.tb.serialusbmanager.runtime.RUNTIME_MAINTAINER_REQUEST" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".runtime.RuntimeTermuxResponseReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.tb.serialusbmanager.transport.SERIALUSB_TERMUX_RESPONSE" />
+            </intent-filter>
+        </receiver>
+
     </application>
 
 </manifest>

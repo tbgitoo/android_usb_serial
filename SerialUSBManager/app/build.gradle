@@ -53,7 +53,7 @@ def i1CtlSource = file("${i1ScriptsDir}/serialusb/serialusb-runtimectl")
 def i1BootstrapTemplate = file("${i1ScriptsDir}/i1/i1-bootstrap-runtimectl.template.sh")
 def i1AssetsDir = file("${projectDir}/src/main/assets/i1")
 def i1GeneratedJavaDir = file("${projectDir}/build/generated/i1")
-def i1BootstrapVersion = 'i1-0.1.0'
+def i1BootstrapVersion = 'i2-0.1.0'
 
 static String sha256HexForFile(File f) {
     def md = java.security.MessageDigest.getInstance('SHA-256')

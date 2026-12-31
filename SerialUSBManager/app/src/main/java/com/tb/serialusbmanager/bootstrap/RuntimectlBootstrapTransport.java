@@ -95,14 +95,8 @@ public final class RuntimectlBootstrapTransport {
         if (!RequestIdValidator.isValidRequestId(requestId)) {
             return false;
         }
-        if (!"probe".equals(op) && !"version".equals(op)) {
-            Log.e(TAG, "unsupported runtimectl op: " + op);
-            return false;
-        }
-        Intent intent = baseRunCommandIntent();
-        intent.putExtra(EXTRA_COMMAND_PATH, I1Constants.RUNTIMECTL_PATH);
-        intent.putExtra(EXTRA_ARGUMENTS, new String[] {requestId, op});
-        return startRunCommand(context, intent, null);
+        return com.tb.serialusbmanager.runtime.RuntimeTransport.dispatchCtl(
+                context, requestId, op, null, false);
     }
 
     private static void dispatchBashWithStdin(

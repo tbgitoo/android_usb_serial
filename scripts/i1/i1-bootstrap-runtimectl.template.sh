@@ -82,7 +82,9 @@ install_embedded_ctl() {
 started="$(now_iso)"
 write_op_atomic "{\"operation_id\":\"$OPERATION_ID\",\"request_id\":\"$REQUEST_ID\",\"op\":\"i1_bootstrap_runtimectl\",\"bootstrap_version\":\"$BOOTSTRAP_VERSION\",\"state\":\"running\",\"started_at\":\"$started\",\"updated_at\":\"$started\"}"
 
-# A: absent — install. B: matching — skip. C: mismatch — fail. D: partial — recover.
+actual_sha=""
+
+# A: absent — install. B: matching — skip. C: mismatch — trusted APK upgrade. D: partial — recover.
 if [[ -e "$CTL_PATH" && ! -x "$CTL_PATH" ]]; then
     finished="$(now_iso)"
     write_op_atomic "{\"operation_id\":\"$OPERATION_ID\",\"request_id\":\"$REQUEST_ID\",\"op\":\"i1_bootstrap_runtimectl\",\"bootstrap_version\":\"$BOOTSTRAP_VERSION\",\"state\":\"failed\",\"started_at\":\"$started\",\"finished_at\":\"$finished\",\"updated_at\":\"$finished\",\"error\":{\"code\":\"ctl_exists_not_executable\",\"message\":\"canonical path occupied by non-executable file; not overwritten\"}}"
@@ -98,10 +100,7 @@ if [[ -f "$CTL_PATH" && -x "$CTL_PATH" ]]; then
         notify_broadcast true
         exit 0
     fi
-    finished="$(now_iso)"
-    write_op_atomic "{\"operation_id\":\"$OPERATION_ID\",\"request_id\":\"$REQUEST_ID\",\"op\":\"i1_bootstrap_runtimectl\",\"bootstrap_version\":\"$BOOTSTRAP_VERSION\",\"state\":\"failed\",\"started_at\":\"$started\",\"finished_at\":\"$finished\",\"updated_at\":\"$finished\",\"error\":{\"code\":\"ctl_sha_mismatch\",\"message\":\"existing runtimectl does not match APK asset; not overwritten\",\"actual_sha256\":\"$actual_sha\",\"expected_sha256\":\"$EXPECTED_CTL_SHA256\"}}"
-    notify_broadcast false "ctl_sha_mismatch"
-    exit 4
+    # Trusted APK-controlled upgrade to new versioned ctl (I2+).
 fi
 
 rm -f "${CTL_PATH}.staging."* 2>/dev/null || true
@@ -118,6 +117,10 @@ mv -f "$staged" "$CTL_PATH"
 chmod 755 "$CTL_PATH"
 
 finished="$(now_iso)"
-write_op_atomic "{\"operation_id\":\"$OPERATION_ID\",\"request_id\":\"$REQUEST_ID\",\"op\":\"i1_bootstrap_runtimectl\",\"bootstrap_version\":\"$BOOTSTRAP_VERSION\",\"state\":\"succeeded\",\"started_at\":\"$started\",\"finished_at\":\"$finished\",\"updated_at\":\"$finished\",\"result\":{\"installed\":true,\"ctl_path\":\"$CTL_PATH\",\"ctl_sha256\":\"$staged_sha\"}}"
+upgraded="false"
+if [[ -n "$actual_sha" ]]; then
+    upgraded="true"
+fi
+write_op_atomic "{\"operation_id\":\"$OPERATION_ID\",\"request_id\":\"$REQUEST_ID\",\"op\":\"i1_bootstrap_runtimectl\",\"bootstrap_version\":\"$BOOTSTRAP_VERSION\",\"state\":\"succeeded\",\"started_at\":\"$started\",\"finished_at\":\"$finished\",\"updated_at\":\"$finished\",\"result\":{\"installed\":true,\"upgraded\":$upgraded,\"previous_ctl_sha256\":\"$actual_sha\",\"ctl_path\":\"$CTL_PATH\",\"ctl_sha256\":\"$staged_sha\"}}"
 notify_broadcast true
 exit 0
