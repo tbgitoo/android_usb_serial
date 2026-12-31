@@ -251,6 +251,18 @@ if op == "probe":
     notify("runtime_result", True, body)
     sys.exit(0)
 
+if op == "start_manager":
+    ok, body = ri3.start_manager_process(ri3.paths())
+    body["runtimectl_version"] = ctl_version
+    payload = {"ok": ok, "request_id": request_id, "op": op, "result": body}
+    if not ok and body.get("code"):
+        payload["error"] = {
+            k: body[k] for k in ("code", "message") if k in body
+        }
+    print(json.dumps(payload))
+    notify("runtime_result", ok, body if ok else payload.get("error", body))
+    sys.exit(0 if ok else 12)
+
 if op == "verify":
     ok, body = ri3.verify_result(ri3.paths())
     body["runtimectl_version"] = ctl_version

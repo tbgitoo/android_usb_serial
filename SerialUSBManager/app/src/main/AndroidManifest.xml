@@ -103,6 +103,7 @@
                 <action android:name="com.tb.serialusbmanager.runtime.REQUEST_VERIFY" />
                 <action android:name="com.tb.serialusbmanager.runtime.REQUEST_INSTALL" />
                 <action android:name="com.tb.serialusbmanager.runtime.REQUEST_REPAIR" />
+                <action android:name="com.tb.serialusbmanager.runtime.REQUEST_START_MANAGER" />
             </intent-filter>
         </receiver>
 

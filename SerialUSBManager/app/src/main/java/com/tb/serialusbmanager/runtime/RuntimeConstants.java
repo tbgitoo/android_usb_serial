@@ -31,6 +31,8 @@ public final class RuntimeConstants {
             "com.tb.serialusbmanager.runtime.REQUEST_INSTALL";
     public static final String ACTION_REQUEST_REPAIR =
             "com.tb.serialusbmanager.runtime.REQUEST_REPAIR";
+    public static final String ACTION_REQUEST_START_MANAGER =
+            "com.tb.serialusbmanager.runtime.REQUEST_START_MANAGER";
     public static final String ACTION_MAINTAINER_REQUEST =
             "com.tb.serialusbmanager.runtime.RUNTIME_MAINTAINER_REQUEST";
 

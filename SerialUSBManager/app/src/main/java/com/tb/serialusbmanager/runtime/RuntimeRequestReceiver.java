@@ -50,6 +50,8 @@ public final class RuntimeRequestReceiver extends BroadcastReceiver {
                     ok = RuntimeTransport.dispatchLongCtl(app, requestId, "install");
                 } else if (RuntimeConstants.ACTION_REQUEST_REPAIR.equals(action)) {
                     ok = RuntimeTransport.dispatchLongCtl(app, requestId, "repair");
+                } else if (RuntimeConstants.ACTION_REQUEST_START_MANAGER.equals(action)) {
+                    ok = RuntimeTransport.dispatchShortCtl(app, requestId, "start_manager");
                 } else {
                     Log.w(TAG, "unknown action");
                     return;
@@ -68,7 +70,8 @@ public final class RuntimeRequestReceiver extends BroadcastReceiver {
         return RuntimeConstants.ACTION_REQUEST_MANAGER_STATUS.equals(action)
                 || RuntimeConstants.ACTION_QUERY_OPERATION_RECORD.equals(action)
                 || RuntimeConstants.ACTION_REQUEST_PROBE.equals(action)
-                || RuntimeConstants.ACTION_REQUEST_VERIFY.equals(action);
+                || RuntimeConstants.ACTION_REQUEST_VERIFY.equals(action)
+                || RuntimeConstants.ACTION_REQUEST_START_MANAGER.equals(action);
     }
 
     private static void scheduleShortTimeoutWatch(String requestId) {

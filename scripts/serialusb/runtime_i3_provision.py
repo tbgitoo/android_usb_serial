@@ -12,6 +12,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -190,7 +191,10 @@ def git_clean_enough(git_root: str) -> bool:
         ["git", "-C", git_root, "status", "--porcelain"], capture_output=True, text=True
     )
     build_ok_prefixes = ("manager/bin/", "bridge/bin/", "bridge/ptyserial")
-    maintainer_ok = ("scripts/serialusb/runtime_i3_provision.py",)
+    maintainer_ok = (
+        "scripts/serialusb/runtime_i3_provision.py",
+        "scripts/serialusb/serialusb_runtimectl_main.py",
+    )
     lines = [ln for ln in out.stdout.splitlines() if ln.strip()]
     for ln in lines:
         path = ln[3:].strip() if len(ln) > 3 else ln
@@ -207,10 +211,16 @@ def git_clean_enough(git_root: str) -> bool:
 
 
 def manager_running(sock: str) -> bool:
-    return os.path.exists(sock)
+    """Operational manager == successful IPC PING (not sock/pid presence)."""
+    return ipc_ping(sock)
 
 
 def ipc_ping(sock: str) -> bool:
+    ok, _ = ipc_ping_detail(sock)
+    return ok
+
+
+def ipc_ping_detail(sock: str) -> Tuple[bool, Optional[dict]]:
     try:
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         s.settimeout(3.0)
@@ -226,11 +236,138 @@ def ipc_ping(sock: str) -> bool:
             buf += chunk
         s.close()
         if not buf:
-            return False
+            return False, None
         doc = json.loads(buf.decode().strip())
-        return bool(doc.get("ok"))
+        return bool(doc.get("ok")), doc
     except OSError:
-        return False
+        return False, None
+
+
+def manager_pid_path(p: Dict[str, str]) -> str:
+    return os.path.join(p["run_dir"], "manager.pid")
+
+
+def manager_ipc_status(p: Dict[str, str]) -> dict:
+    sock = p["sock"]
+    sock_present = os.path.exists(sock)
+    ping_ok, ping_body = ipc_ping_detail(sock) if sock_present else (False, None)
+    pid_path = manager_pid_path(p)
+    pid_present = os.path.isfile(pid_path)
+    pid_value = None
+    if pid_present:
+        try:
+            with open(pid_path, encoding="utf-8") as f:
+                pid_value = int(f.read().strip() or "0") or None
+        except (OSError, ValueError):
+            pid_value = None
+    return {
+        "ping_ok": ping_ok,
+        "ping": ping_body,
+        "sock_present": sock_present,
+        "pid_file_present": pid_present,
+        "pid_file_value": pid_value,
+        "stale_socket_suspected": bool(sock_present and not ping_ok),
+        "note": "pid_file and sock presence are informational only; ping_ok is authoritative",
+    }
+
+
+def installation_errors(p: Dict[str, str]) -> List[str]:
+    """Artifact/manifest validity only (no manager IPC, no USB)."""
+    errors: List[str] = []
+    pin = None
+    head = None
+    try:
+        pin = load_pin(p)
+    except OSError:
+        errors.append("missing_pin")
+    if os.path.isdir(os.path.join(p["git_root"], ".git")):
+        try:
+            head = git_head(p["git_root"])
+            if pin is not None:
+                pin = canonical_pin_for_head(head, pin)
+        except subprocess.CalledProcessError:
+            pass
+    if pin and head:
+        emb = embedded_pin_commit(p)
+        if emb and emb != head:
+            errors.append("pin_checkout_mismatch")
+    for c in component_map(p):
+        dest = c["dest"]
+        if not os.path.isfile(dest):
+            errors.append(f"missing:{c['id']}")
+        elif c["mode"] == 0o755 and not os.access(dest, os.X_OK):
+            errors.append(f"not_executable:{c['id']}")
+    manifest = None
+    if os.path.isfile(p["manifest"]):
+        with open(p["manifest"], encoding="utf-8") as f:
+            manifest = json.load(f)
+    if manifest:
+        installed = {
+            c["id"]: sha256_file(c["dest"]) for c in component_map(p)
+        }
+        for comp in manifest.get("components", []):
+            cid = comp.get("id")
+            if cid == "pin_file":
+                continue
+            expect = comp.get("sha256")
+            actual = installed.get(cid)
+            if expect and actual and expect != actual:
+                errors.append(f"sha_mismatch:{cid}")
+        if head and manifest.get("commit") and manifest.get("commit") != head:
+            errors.append("manifest_commit_mismatch")
+    return errors
+
+
+def runtime_installation_status(p: Dict[str, str]) -> dict:
+    """Installed artifact validity — independent of manager IPC or USB attach."""
+    errors = installation_errors(p)
+    return {
+        "valid": len(errors) == 0,
+        "errors": errors,
+        "manifest_present": os.path.isfile(p["manifest"]),
+    }
+
+
+def start_manager_process(p: Dict[str, str]) -> Tuple[bool, dict]:
+    inst = runtime_installation_status(p)
+    if not inst["valid"]:
+        return False, {"code": "runtime_not_valid", "installation": inst}
+    ipc = manager_ipc_status(p)
+    if ipc["ping_ok"]:
+        return True, {
+            "started": False,
+            "already_running": True,
+            "manager_ipc": ipc,
+            "installation": inst,
+        }
+    mgr = os.path.join(p["local_bin"], "android_usb_serial_manager")
+    if not os.path.isfile(mgr):
+        return False, {"code": "manager_binary_missing", "path": mgr}
+    env = os.environ.copy()
+    env.setdefault("HOME", home())
+    subprocess.Popen(
+        [mgr],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+        env=env,
+    )
+    for _ in range(15):
+        time.sleep(0.2)
+        ipc = manager_ipc_status(p)
+        if ipc["ping_ok"]:
+            return True, {
+                "started": True,
+                "already_running": False,
+                "manager_ipc": ipc,
+                "installation": inst,
+            }
+    return False, {
+        "code": "manager_start_failed",
+        "message": "PING did not succeed after start",
+        "manager_ipc": manager_ipc_status(p),
+        "installation": inst,
+    }
 
 
 def embedded_pin_commit(p: Dict[str, str]) -> Optional[str]:
@@ -269,6 +406,8 @@ def probe_result(p: Dict[str, str]) -> dict:
             head_err = str(e)
     if head and pin is not None:
         pin = canonical_pin_for_head(head, pin)
+    mgr_ipc = manager_ipc_status(p)
+    installation = runtime_installation_status(p)
     return {
         "runtimectl_version": RUNTIMECTL_VERSION,
         "installed": installed,
@@ -278,8 +417,18 @@ def probe_result(p: Dict[str, str]) -> dict:
         "source_pin_error": pin_err,
         "git_head": head,
         "git_head_error": head_err,
-        "manager_sock_present": os.path.exists(p["sock"]),
-        "manager_running_reachable": ipc_ping(p["sock"]) if os.path.exists(p["sock"]) else False,
+        "manager_sock_present": mgr_ipc["sock_present"],
+        "manager_running_reachable": mgr_ipc["ping_ok"],
+        "availability": {
+            "runtime_installation": installation,
+            "manager_ipc": mgr_ipc,
+            "usb_devices": {
+                "note": "physical USB connection is independent; use status/GET_STATUS",
+            },
+            "termux_transport": {
+                "note": "RUN_COMMAND reachability is an APK/transport concern, not installation validity",
+            },
+        },
     }
 
 
@@ -287,39 +436,9 @@ def verify_result(
     p: Dict[str, str], *, ignore_stale_manifest_commit: bool = False
 ) -> Tuple[bool, dict]:
     pr = probe_result(p)
-    errors: List[str] = []
-    pin = pr.get("source_pin")
-    head = pr.get("git_head")
-    if not pin:
-        errors.append("missing_pin")
-    elif head:
-        emb = embedded_pin_commit(p)
-        if emb and emb != head:
-            errors.append("pin_checkout_mismatch")
-    for c in component_map(p):
-        inst = pr["installed"][c["id"]]
-        if not inst["present"]:
-            errors.append(f"missing:{c['id']}")
-        elif c["mode"] == 0o755 and not inst["executable"]:
-            errors.append(f"not_executable:{c['id']}")
-    manifest = pr.get("manifest")
-    if manifest:
-        for comp in manifest.get("components", []):
-            cid = comp.get("id")
-            if cid == "pin_file":
-                # Pin JSON is rewritten from checkout HEAD; do not treat hash drift as failure.
-                continue
-            expect = comp.get("sha256")
-            actual = pr["installed"].get(cid, {}).get("sha256")
-            if expect and actual and expect != actual:
-                errors.append(f"sha_mismatch:{cid}")
-        if (
-            head
-            and manifest.get("commit")
-            and manifest.get("commit") != head
-            and not ignore_stale_manifest_commit
-        ):
-            errors.append("manifest_commit_mismatch")
+    errors = installation_errors(p)
+    if ignore_stale_manifest_commit and "manifest_commit_mismatch" in errors:
+        errors = [e for e in errors if e != "manifest_commit_mismatch"]
     ok = len(errors) == 0
     return ok, {"probe": pr, "errors": errors, "healthy": ok}
 
