@@ -1,6 +1,7 @@
 #include "ipc_json.h"
 
 #include <fcntl.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -147,4 +148,21 @@ int64_t ipc_linux_proc_starttime(pid_t pid) {
         }
     }
     return -1;
+}
+
+int ipc_linux_signal_if_identity(pid_t pid, int64_t starttime, int sig) {
+    if (pid <= 0 || starttime <= 0) {
+        return -1;
+    }
+    if (kill(pid, 0) != 0) {
+        return -2;
+    }
+    int64_t actual = ipc_linux_proc_starttime(pid);
+    if (actual < 0) {
+        return -1;
+    }
+    if (actual != starttime) {
+        return -1;
+    }
+    return kill(pid, sig) == 0 ? 0 : -1;
 }

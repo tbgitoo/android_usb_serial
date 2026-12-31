@@ -1,5 +1,6 @@
 #include "device_state.h"
 #include "bridge_registry.h"
+#include "ipc_json.h"
 #include "provision.h"
 
 #include <errno.h>
@@ -61,6 +62,89 @@ static const char *state_string(device_ipc_state_t s) {
     return device_state_ipc_name(s);
 }
 
+static device_ipc_state_t state_from_string(const char *name) {
+    if (name == NULL || name[0] == '\0') {
+        return DS_CANDIDATE;
+    }
+    if (strcmp(name, "candidate") == 0) {
+        return DS_CANDIDATE;
+    }
+    if (strcmp(name, "not_serial_capable") == 0) {
+        return DS_NOT_SERIAL_CAPABLE;
+    }
+    if (strcmp(name, "disconnected") == 0) {
+        return DS_DISCONNECTED;
+    }
+    if (strcmp(name, "authorization_pending") == 0) {
+        return DS_AUTHORIZATION_PENDING;
+    }
+    if (strcmp(name, "authorization_denied") == 0) {
+        return DS_AUTHORIZATION_DENIED;
+    }
+    if (strcmp(name, "bridge_starting") == 0) {
+        return DS_BRIDGE_STARTING;
+    }
+    if (strcmp(name, "failed") == 0) {
+        return DS_FAILED;
+    }
+    if (strcmp(name, "pty_active") == 0) {
+        return DS_PTY_ACTIVE;
+    }
+    if (strcmp(name, "stale") == 0) {
+        return DS_STALE;
+    }
+    return DS_CANDIDATE;
+}
+
+static int load_device_object(const char *obj) {
+    char usb_path[DEVICE_STATE_PATH_LEN];
+    char state_name[32];
+    if (ipc_json_param_string(obj, "usb_path", usb_path, sizeof(usb_path)) != 1) {
+        return -1;
+    }
+    if (g_row_count >= DEVICE_STATE_MAX) {
+        return -1;
+    }
+    device_row_t *r = &g_rows[g_row_count];
+    memset(r, 0, sizeof(*r));
+    strncpy(r->usb_path, usb_path, sizeof(r->usb_path) - 1);
+    ipc_json_param_string(obj, "vid", r->vid, sizeof(r->vid));
+    ipc_json_param_string(obj, "pid", r->pid, sizeof(r->pid));
+    if (ipc_json_param_string(obj, "state", state_name, sizeof(state_name)) == 1) {
+        r->state = state_from_string(state_name);
+    } else {
+        r->state = DS_CANDIDATE;
+    }
+    ipc_json_param_string(obj, "updated_at", r->updated_at, sizeof(r->updated_at));
+    ipc_json_param_string(obj, "last_error", r->last_error, sizeof(r->last_error));
+    ipc_json_param_string(obj, "provision_batch", r->provision_batch, sizeof(r->provision_batch));
+    ipc_json_param_string(obj, "registration_id", r->registration_id, sizeof(r->registration_id));
+    ipc_json_param_string(obj, "pty_path", r->pty_path, sizeof(r->pty_path));
+    ipc_json_param_string(obj, "registered_at", r->registered_at, sizeof(r->registered_at));
+    int launcher = 0;
+    if (ipc_json_param_int(obj, "launcher_pid", &launcher) == 1) {
+        r->launcher_pid = (pid_t)launcher;
+    }
+    int bridge_pid = 0;
+    if (ipc_json_param_int(obj, "bridge_pid", &bridge_pid) == 1) {
+        r->bridge_pid = (pid_t)bridge_pid;
+    }
+    int64_t bridge_st = 0;
+    if (ipc_json_param_int64(obj, "bridge_starttime", &bridge_st) == 1) {
+        r->bridge_starttime = bridge_st;
+    }
+    int slot = -1;
+    if (ipc_json_param_int(obj, "bridge_conn_slot", &slot) == 1) {
+        r->bridge_conn_slot = slot;
+    }
+    int sock_lost = 0;
+    if (ipc_json_param_int(obj, "socket_lost_at", &sock_lost) == 1 && sock_lost > 0) {
+        r->socket_lost_at = (time_t)sock_lost;
+    }
+    g_row_count++;
+    return 0;
+}
+
 void device_state_init(void) {
     memset(g_rows, 0, sizeof(g_rows));
     g_row_count = 0;
@@ -111,8 +195,53 @@ int device_state_load(const char *state_dir) {
     }
     buf[sz] = '\0';
     fclose(f);
-    /* Minimal reload: best-effort; fresh refresh will rebuild. */
+    const char *arr = strstr(buf, "\"devices\"");
+    if (arr == NULL) {
+        free(buf);
+        return 0;
+    }
+    arr = strchr(arr, '[');
+    if (arr == NULL) {
+        free(buf);
+        return 0;
+    }
+    arr++;
+    while (*arr && g_row_count < DEVICE_STATE_MAX) {
+        while (*arr && *arr != '{') {
+            if (*arr == ']') {
+                free(buf);
+                return 0;
+            }
+            arr++;
+        }
+        if (*arr != '{') {
+            break;
+        }
+        const char *start = arr;
+        int depth = 0;
+        do {
+            if (*arr == '{') {
+                depth++;
+            } else if (*arr == '}') {
+                depth--;
+            }
+            arr++;
+        } while (depth > 0 && *arr);
+        size_t len = (size_t)(arr - start);
+        char *obj = malloc(len + 1);
+        if (obj == NULL) {
+            break;
+        }
+        memcpy(obj, start, len);
+        obj[len] = '\0';
+        load_device_object(obj);
+        free(obj);
+        while (*arr == ',' || *arr == ' ' || *arr == '\n' || *arr == '\r') {
+            arr++;
+        }
+    }
     free(buf);
+    g_generation++;
     return 0;
 }
 
@@ -139,8 +268,39 @@ int device_state_save(const char *state_dir) {
         char upd[32];
         format_iso8601(now, upd, sizeof(upd));
         fprintf(f, "%s{\"usb_path\":\"%s\",\"vid\":\"%s\",\"pid\":\"%s\",\"state\":\"%s\","
-                    "\"updated_at\":\"%s\"}",
+                    "\"updated_at\":\"%s\"",
                 i ? "," : "", r->usb_path, r->vid, r->pid, state_string(r->state), upd);
+        if (r->last_error[0] != '\0') {
+            fprintf(f, ",\"last_error\":\"%s\"", r->last_error);
+        }
+        if (r->provision_batch[0] != '\0') {
+            fprintf(f, ",\"provision_batch\":\"%s\"", r->provision_batch);
+        }
+        if (r->launcher_pid > 0) {
+            fprintf(f, ",\"launcher_pid\":%d", (int)r->launcher_pid);
+        }
+        if (r->registration_id[0] != '\0') {
+            fprintf(f, ",\"registration_id\":\"%s\"", r->registration_id);
+        }
+        if (r->pty_path[0] != '\0') {
+            fprintf(f, ",\"pty_path\":\"%s\"", r->pty_path);
+        }
+        if (r->bridge_pid > 0) {
+            fprintf(f, ",\"bridge_pid\":%d", (int)r->bridge_pid);
+        }
+        if (r->bridge_starttime > 0) {
+            fprintf(f, ",\"bridge_starttime\":%lld", (long long)r->bridge_starttime);
+        }
+        if (r->registered_at[0] != '\0') {
+            fprintf(f, ",\"registered_at\":\"%s\"", r->registered_at);
+        }
+        if (r->bridge_conn_slot >= 0) {
+            fprintf(f, ",\"bridge_conn_slot\":%d", r->bridge_conn_slot);
+        }
+        if (r->socket_lost_at > 0) {
+            fprintf(f, ",\"socket_lost_at\":%ld", (long)r->socket_lost_at);
+        }
+        fprintf(f, "}");
     }
     fprintf(f, "]}\n");
     fclose(f);

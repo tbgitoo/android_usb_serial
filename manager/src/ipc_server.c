@@ -244,6 +244,23 @@ static void accept_one(int listen_fd) {
     }
 }
 
+static int bridges_pending_shutdown_push(void) {
+    for (int i = 0; i < IPC_MAX_CLIENTS; i++) {
+        client_slot_t *c = &g_clients[i];
+        if (!c->active || c->bridge_mode != 2) {
+            continue;
+        }
+        if (c->write_len > c->write_off) {
+            return 1;
+        }
+        char push[512];
+        if (bridge_registry_connection_writable(c->slot_index, push, sizeof(push)) > 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static void check_timeouts(void) {
     time_t now = time(NULL);
     for (int i = 0; i < IPC_MAX_CLIENTS; i++) {
@@ -268,11 +285,38 @@ int ipc_server_run(int listen_fd, volatile const sig_atomic_t *stop) {
         return -1;
     }
 
+    int shutdown_phase = 0;
+    time_t shutdown_started = 0;
+
     for (;;) {
-        if (*stop) {
+        if (*stop && !shutdown_phase) {
             bridge_registry_shutdown_all("manager_shutdown");
             provision_shutdown();
             stage1_refresh_shutdown();
+            shutdown_phase = 1;
+            shutdown_started = time(NULL);
+        }
+        if (shutdown_phase) {
+            for (int i = 0; i < IPC_MAX_CLIENTS; i++) {
+                if (g_clients[i].active && g_clients[i].bridge_mode == 2) {
+                    bridge_try_queue_push(&g_clients[i]);
+                }
+            }
+            if (!bridges_pending_shutdown_push()) {
+                int any_bridge = 0;
+                for (int i = 0; i < IPC_MAX_CLIENTS; i++) {
+                    if (g_clients[i].active && g_clients[i].bridge_mode == 2) {
+                        any_bridge = 1;
+                    }
+                }
+                if (!any_bridge) {
+                    break;
+                }
+            }
+            if ((time(NULL) - shutdown_started) >= 30) {
+                break;
+            }
+        } else if (*stop) {
             break;
         }
 

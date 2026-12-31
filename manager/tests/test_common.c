@@ -41,6 +41,9 @@ int test_prepare_run_dir(void) {
     }
     strncpy(g_run_dir, tmpl, sizeof(g_run_dir) - 1);
     setenv("ANDROID_USB_SERIAL_RUN_DIR", g_run_dir, 1);
+    char state_dir[4096];
+    snprintf(state_dir, sizeof(state_dir), "%s/state", g_run_dir);
+    setenv("ANDROID_USB_SERIAL_STATE_DIR", state_dir, 1);
     setenv("ANDROID_USB_SERIAL_DISABLE_REFRESH", "1", 1);
     return manager_ensure_run_dir(g_run_dir);
 }

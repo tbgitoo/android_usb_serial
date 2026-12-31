@@ -12,6 +12,8 @@ TEST_A6B := $(TARGET-DIR)/manager_a6b_test
 TEST_A6C := $(TARGET-DIR)/manager_a6c_test
 TEST_A7 := $(TARGET-DIR)/manager_a7_test
 TEST_A8 := $(TARGET-DIR)/manager_a8_test
+TEST_G1R := $(TARGET-DIR)/manager_g1r_test
+MOCK_G1R_BRIDGE := $(TARGET-DIR)/mock_g1r_bridge
 
 STAGE1_OBJS := $(BUILD-DIR)/usb_enumeration.o $(BUILD-DIR)/cdc_acm_classifier.o \
 	$(BUILD-DIR)/device_state.o $(BUILD-DIR)/stage1_refresh.o $(BUILD-DIR)/provision.o \
@@ -23,9 +25,9 @@ TEST_COMMON_OBJ := $(BUILD-DIR)/test_common.o
 
 CPPFLAGS += $(addprefix -I,$(INCLUDES)) -Wall -Wextra -O0 -g -std=gnu11
 
-.PHONY: all clean test test-a6a test-a6b test-a6c test-a7 test-a8 fixtures
+.PHONY: all clean test test-a6a test-a6b test-a6c test-a7 test-a8 test-g1r fixtures
 
-all: $(MANAGER) $(TEST_A6A) $(TEST_A6B) $(TEST_A6C) $(TEST_A7) $(TEST_A8)
+all: $(MANAGER) $(TEST_A6A) $(TEST_A6B) $(TEST_A6C) $(TEST_A7) $(TEST_A8) $(TEST_G1R) $(MOCK_G1R_BRIDGE)
 
 $(TARGET-DIR) $(BUILD-DIR):
 	mkdir -p $@
@@ -99,13 +101,26 @@ $(BUILD-DIR)/a8_bridge_test.o: tests/a8_bridge_test.c | $(BUILD-DIR)
 $(TEST_A8): $(BUILD-DIR)/a8_bridge_test.o $(TEST_COMMON_OBJ) $(RUNTIME_OBJS) $(IPC_OBJS) $(STAGE1_OBJS) | $(TARGET-DIR)
 	$(CC) -o $@ $(BUILD-DIR)/a8_bridge_test.o $(TEST_COMMON_OBJ) $(RUNTIME_OBJS) $(IPC_OBJS) $(STAGE1_OBJS)
 
-test: $(TEST_A6A) $(TEST_A6B) $(TEST_A6C) $(TEST_A7) $(TEST_A8)
+$(BUILD-DIR)/mock_g1r_bridge.o: tests/mock_g1r_bridge.c | $(BUILD-DIR)
+	$(CC) $(CPPFLAGS) -c -o $@ tests/mock_g1r_bridge.c
+
+$(MOCK_G1R_BRIDGE): $(BUILD-DIR)/mock_g1r_bridge.o | $(TARGET-DIR)
+	$(CC) -o $@ $(BUILD-DIR)/mock_g1r_bridge.o
+
+$(BUILD-DIR)/g1r_lifecycle_test.o: tests/g1r_lifecycle_test.c | $(BUILD-DIR)
+	$(CC) $(CPPFLAGS) -c -o $@ tests/g1r_lifecycle_test.c
+
+$(TEST_G1R): $(BUILD-DIR)/g1r_lifecycle_test.o $(TEST_COMMON_OBJ) $(RUNTIME_OBJS) $(IPC_OBJS) $(STAGE1_OBJS) | $(TARGET-DIR)
+	$(CC) -o $@ $(BUILD-DIR)/g1r_lifecycle_test.o $(TEST_COMMON_OBJ) $(RUNTIME_OBJS) $(IPC_OBJS) $(STAGE1_OBJS)
+
+test: $(TEST_A6A) $(TEST_A6B) $(TEST_A6C) $(TEST_A7) $(TEST_A8) $(TEST_G1R) $(MOCK_G1R_BRIDGE)
 	chmod +x tests/mock_serialusb_empty.sh tests/mock_serialusb_cpx.sh tests/mock_provision_launcher.sh 2>/dev/null || true
 	./$(TEST_A6A)
 	./$(TEST_A6B)
 	./$(TEST_A6C)
 	./$(TEST_A7)
 	./$(TEST_A8)
+	./$(TEST_G1R)
 
 test-a6a: $(TEST_A6A)
 	./$(TEST_A6A)
@@ -121,6 +136,9 @@ test-a7: $(TEST_A7)
 
 test-a8: $(TEST_A8)
 	./$(TEST_A8)
+
+test-g1r: $(TEST_G1R) $(MOCK_G1R_BRIDGE)
+	./$(TEST_G1R)
 
 clean:
 	rm -rf $(BUILD-DIR) $(TARGET-DIR)

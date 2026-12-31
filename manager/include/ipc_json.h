@@ -15,4 +15,7 @@ void ipc_generate_uuid(char *out, size_t outlen);
 
 int64_t ipc_linux_proc_starttime(pid_t pid);
 
+/** Send signal only if /proc starttime matches. Returns 0 sent, -1 identity rejected (no signal), -2 no such process. */
+int ipc_linux_signal_if_identity(pid_t pid, int64_t starttime, int sig);
+
 #endif
