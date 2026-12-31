@@ -4,6 +4,7 @@
 #include "cdc_acm_classifier.h"
 
 #include <stddef.h>
+#include <sys/types.h>
 #include <time.h>
 
 #define DEVICE_STATE_MAX 64
@@ -14,6 +15,10 @@ typedef enum {
     DS_CANDIDATE = 1,
     DS_NOT_SERIAL_CAPABLE = 2,
     DS_DISCONNECTED = 3,
+    DS_AUTHORIZATION_PENDING = 4,
+    DS_AUTHORIZATION_DENIED = 5,
+    DS_BRIDGE_STARTING = 6,
+    DS_FAILED = 7,
 } device_ipc_state_t;
 
 typedef struct {
@@ -24,6 +29,9 @@ typedef struct {
     char updated_at[32];
     char last_error[128];
     time_t disconnected_at;
+    char provision_batch[96];
+    pid_t launcher_pid;
+    time_t provision_started_at;
 } device_row_t;
 
 typedef struct {
@@ -46,5 +54,11 @@ void device_state_get_snapshot(device_snapshot_t *snap);
 int device_state_find_path(const char *usb_path, device_row_t *out);
 
 void device_state_note_refresh_error(const char *msg);
+
+int device_state_set_provision_state(const char *usb_path, device_ipc_state_t state, const char *last_error,
+                                     const char *provision_batch, pid_t launcher_pid);
+const char *device_state_ipc_name(device_ipc_state_t state);
+int device_state_count_pending_summary(void);
+int device_state_provision_in_flight(const char *usb_path);
 
 #endif

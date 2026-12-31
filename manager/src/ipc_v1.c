@@ -1,4 +1,5 @@
 #include "ipc_v1.h"
+#include "provision.h"
 #include "stage1_refresh.h"
 
 #include <stdio.h>
@@ -182,31 +183,101 @@ int ipc_format_ping_ok(char *buf, size_t buflen, const char *id, int uptime_sec)
 }
 
 int ipc_format_list_ports_ok(char *buf, size_t buflen, const char *id, int provision,
-                             const char *provision_batch) {
-    if (provision_batch != NULL && provision_batch[0] != '\0') {
-        int n = snprintf(buf, buflen,
-                         "{\"ipc_version\":1,\"id\":\"%s\",\"ok\":true,\"result\":{\"ports\":[],"
-                         "\"provision_batch\":\"%s\"}}\n",
-                         id, provision_batch);
-        return (n < 0 || (size_t)n >= buflen) ? -1 : n;
-    }
+                             const char *provision_batch, const device_snapshot_t *snap) {
     (void)provision;
-    int n = snprintf(buf, buflen,
-                     "{\"ipc_version\":1,\"id\":\"%s\",\"ok\":true,\"result\":{\"ports\":[]}}\n", id);
-    return (n < 0 || (size_t)n >= buflen) ? -1 : n;
-}
-
-static const char *ipc_state_str(device_ipc_state_t s) {
-    switch (s) {
-    case DS_CANDIDATE:
-        return "candidate";
-    case DS_NOT_SERIAL_CAPABLE:
-        return "not_serial_capable";
-    case DS_DISCONNECTED:
-        return "disconnected";
-    default:
-        return "unknown";
+    int off = snprintf(buf, buflen, "{\"ipc_version\":1,\"id\":\"%s\",\"ok\":true,\"result\":{\"ports\":[]",
+                       id);
+    if (off < 0 || (size_t)off >= buflen) {
+        return -1;
     }
+    const char *batch_out = provision_batch;
+    char generated[96];
+    if (provision) {
+        if (batch_out == NULL || batch_out[0] == '\0') {
+            snprintf(generated, sizeof(generated), "batch-%ld", (long)time(NULL));
+            batch_out = generated;
+        }
+        int n = snprintf(buf + off, buflen - (size_t)off, ",\"provision_batch\":\"%s\"", batch_out);
+        if (n < 0 || (size_t)(off + n) >= buflen) {
+            return -1;
+        }
+        off += n;
+    }
+    int n;
+
+    if (snap != NULL) {
+        int pending_any = 0;
+        for (int i = 0; i < snap->count; i++) {
+            const device_row_t *r = &snap->rows[i];
+            if (r->state == DS_AUTHORIZATION_PENDING || r->state == DS_BRIDGE_STARTING) {
+                n = snprintf(buf + off, buflen - (size_t)off, "%s{\"usb_path\":\"%s\",\"vid\":\"%s\","
+                                                   "\"pid\":\"%s\",\"state\":\"%s\"}",
+                             pending_any ? "," : ",\"pending\":[", r->usb_path, r->vid, r->pid,
+                             device_state_ipc_name(r->state));
+                if (n < 0 || (size_t)(off + n) >= buflen) {
+                    return -1;
+                }
+                off += n;
+                pending_any++;
+            }
+        }
+        if (pending_any) {
+            n = snprintf(buf + off, buflen - (size_t)off, "]");
+            if (n < 0 || (size_t)(off + n) >= buflen) {
+                return -1;
+            }
+            off += n;
+        }
+        int denied_any = 0;
+        for (int i = 0; i < snap->count; i++) {
+            const device_row_t *r = &snap->rows[i];
+            if (r->state == DS_AUTHORIZATION_DENIED) {
+                n = snprintf(buf + off, buflen - (size_t)off,
+                             "%s{\"usb_path\":\"%s\",\"reason\":\"%s\",\"at\":\"%s\"}",
+                             denied_any ? "," : ",\"denied\":[", r->usb_path,
+                             r->last_error[0] ? r->last_error : "denied", r->updated_at);
+                if (n < 0 || (size_t)(off + n) >= buflen) {
+                    return -1;
+                }
+                off += n;
+                denied_any++;
+            }
+        }
+        if (denied_any) {
+            n = snprintf(buf + off, buflen - (size_t)off, "]");
+            if (n < 0 || (size_t)(off + n) >= buflen) {
+                return -1;
+            }
+            off += n;
+        }
+        int failed_any = 0;
+        for (int i = 0; i < snap->count; i++) {
+            const device_row_t *r = &snap->rows[i];
+            if (r->state == DS_FAILED) {
+                n = snprintf(buf + off, buflen - (size_t)off,
+                             "%s{\"usb_path\":\"%s\",\"reason\":\"%s\",\"at\":\"%s\"}",
+                             failed_any ? "," : ",\"failed\":[", r->usb_path,
+                             r->last_error[0] ? r->last_error : "failed", r->updated_at);
+                if (n < 0 || (size_t)(off + n) >= buflen) {
+                    return -1;
+                }
+                off += n;
+                failed_any++;
+            }
+        }
+        if (failed_any) {
+            n = snprintf(buf + off, buflen - (size_t)off, "]");
+            if (n < 0 || (size_t)(off + n) >= buflen) {
+                return -1;
+            }
+            off += n;
+        }
+    }
+    n = snprintf(buf + off, buflen - (size_t)off, "}}\n");
+    if (n < 0 || (size_t)(off + n) >= buflen) {
+        return -1;
+    }
+    return off + n;
 }
 
 int ipc_format_get_status_snapshot(char *buf, size_t buflen, const char *id,
@@ -230,8 +301,8 @@ int ipc_format_get_status_snapshot(char *buf, size_t buflen, const char *id,
             buf + off, buflen - (size_t)off,
             "%s{\"usb_path\":\"%s\",\"vid\":\"%s\",\"pid\":\"%s\",\"state\":\"%s\","
             "\"registration_id\":\"\",\"pty_path\":\"\",\"updated_at\":\"%s\",\"last_error\":\"%s\"}",
-            written ? "," : "", r->usb_path, r->vid, r->pid, ipc_state_str(r->state), r->updated_at,
-            r->last_error);
+            written ? "," : "", r->usb_path, r->vid, r->pid, device_state_ipc_name(r->state),
+            r->updated_at, r->last_error);
         if (n < 0 || (size_t)(off + n) >= buflen) {
             return -1;
         }
@@ -241,7 +312,9 @@ int ipc_format_get_status_snapshot(char *buf, size_t buflen, const char *id,
     if (filter_usb_path != NULL && filter_usb_path[0] != '\0' && written == 0) {
         return -2;
     }
-    int n = snprintf(buf + off, buflen - (size_t)off, "],\"summary\":{\"active\":0,\"pending\":0}}}\n");
+    int pending = device_state_count_pending_summary();
+    int n = snprintf(buf + off, buflen - (size_t)off, "],\"summary\":{\"active\":0,\"pending\":%d}}}\n",
+                     pending);
     if (n < 0 || (size_t)(off + n) >= buflen) {
         return -1;
     }
@@ -294,11 +367,15 @@ int ipc_dispatch_client_request(const ipc_request_t *req, char *out_buf, size_t 
             return ipc_format_error(out_buf, out_buflen, IPC_VERSION, req->id, "invalid_request",
                                     "LIST_PORTS requires params.provision");
         }
+        const char *batch = req->has_provision_batch ? req->provision_batch : NULL;
         if (req->provision) {
             stage1_refresh_kick();
+            provision_request_batch(batch);
+            provision_tick();
         }
-        const char *batch = req->has_provision_batch ? req->provision_batch : NULL;
-        return ipc_format_list_ports_ok(out_buf, out_buflen, req->id, req->provision, batch);
+        device_snapshot_t snap;
+        device_state_get_snapshot(&snap);
+        return ipc_format_list_ports_ok(out_buf, out_buflen, req->id, req->provision, batch, &snap);
     }
     return ipc_format_error(out_buf, out_buflen, IPC_VERSION, req->id, "unknown_method",
                             "unsupported method");

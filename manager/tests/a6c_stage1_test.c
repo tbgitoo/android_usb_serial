@@ -189,7 +189,7 @@ static void test_P_get_status_candidate(void) {
 
 static void test_Q_list_ports_empty(void) {
     char out[512];
-    int n = ipc_format_list_ports_ok(out, sizeof(out), "q", 0, NULL);
+    int n = ipc_format_list_ports_ok(out, sizeof(out), "q", 0, NULL, NULL);
     if (n > 0 && strstr(out, "\"ports\":[]") != NULL) {
         test_pass("Q_list_ports_empty");
     } else {

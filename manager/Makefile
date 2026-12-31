@@ -10,9 +10,10 @@ MANAGER := $(TARGET-DIR)/android_usb_serial_manager
 TEST_A6A := $(TARGET-DIR)/manager_a6a_test
 TEST_A6B := $(TARGET-DIR)/manager_a6b_test
 TEST_A6C := $(TARGET-DIR)/manager_a6c_test
+TEST_A7 := $(TARGET-DIR)/manager_a7_test
 
 STAGE1_OBJS := $(BUILD-DIR)/usb_enumeration.o $(BUILD-DIR)/cdc_acm_classifier.o \
-	$(BUILD-DIR)/device_state.o $(BUILD-DIR)/stage1_refresh.o
+	$(BUILD-DIR)/device_state.o $(BUILD-DIR)/stage1_refresh.o $(BUILD-DIR)/provision.o
 RUNTIME_OBJS := $(BUILD-DIR)/runtime_paths.o
 IPC_OBJS := $(BUILD-DIR)/ipc_v1.o $(BUILD-DIR)/ipc_server.o
 MANAGER_OBJS := $(BUILD-DIR)/main.o $(RUNTIME_OBJS) $(IPC_OBJS) $(STAGE1_OBJS)
@@ -20,9 +21,9 @@ TEST_COMMON_OBJ := $(BUILD-DIR)/test_common.o
 
 CPPFLAGS += $(addprefix -I,$(INCLUDES)) -Wall -Wextra -O0 -g -std=gnu11
 
-.PHONY: all clean test test-a6a test-a6b test-a6c fixtures
+.PHONY: all clean test test-a6a test-a6b test-a6c test-a7 fixtures
 
-all: $(MANAGER) $(TEST_A6A) $(TEST_A6B) $(TEST_A6C)
+all: $(MANAGER) $(TEST_A6A) $(TEST_A6B) $(TEST_A6C) $(TEST_A7)
 
 $(TARGET-DIR) $(BUILD-DIR):
 	mkdir -p $@
@@ -41,6 +42,9 @@ $(BUILD-DIR)/device_state.o: src/device_state.c include/device_state.h | $(BUILD
 
 $(BUILD-DIR)/stage1_refresh.o: src/stage1_refresh.c include/stage1_refresh.h | $(BUILD-DIR)
 	$(CC) $(CPPFLAGS) -c -o $@ src/stage1_refresh.c
+
+$(BUILD-DIR)/provision.o: src/provision.c include/provision.h include/device_state.h | $(BUILD-DIR)
+	$(CC) $(CPPFLAGS) -c -o $@ src/provision.c
 
 $(BUILD-DIR)/ipc_v1.o: src/ipc_v1.c include/ipc_v1.h | $(BUILD-DIR)
 	$(CC) $(CPPFLAGS) -c -o $@ src/ipc_v1.c
@@ -75,11 +79,18 @@ $(BUILD-DIR)/a6c_stage1_test.o: tests/a6c_stage1_test.c | $(BUILD-DIR)
 $(TEST_A6C): $(BUILD-DIR)/a6c_stage1_test.o $(TEST_COMMON_OBJ) $(RUNTIME_OBJS) $(IPC_OBJS) $(STAGE1_OBJS) | $(TARGET-DIR)
 	$(CC) -o $@ $(BUILD-DIR)/a6c_stage1_test.o $(TEST_COMMON_OBJ) $(RUNTIME_OBJS) $(IPC_OBJS) $(STAGE1_OBJS)
 
-test: $(TEST_A6A) $(TEST_A6B) $(TEST_A6C)
-	chmod +x tests/mock_serialusb_empty.sh tests/mock_serialusb_cpx.sh 2>/dev/null || true
+$(BUILD-DIR)/a7_provision_test.o: tests/a7_provision_test.c | $(BUILD-DIR)
+	$(CC) $(CPPFLAGS) -c -o $@ tests/a7_provision_test.c
+
+$(TEST_A7): $(BUILD-DIR)/a7_provision_test.o $(TEST_COMMON_OBJ) $(RUNTIME_OBJS) $(IPC_OBJS) $(STAGE1_OBJS) | $(TARGET-DIR)
+	$(CC) -o $@ $(BUILD-DIR)/a7_provision_test.o $(TEST_COMMON_OBJ) $(RUNTIME_OBJS) $(IPC_OBJS) $(STAGE1_OBJS)
+
+test: $(TEST_A6A) $(TEST_A6B) $(TEST_A6C) $(TEST_A7)
+	chmod +x tests/mock_serialusb_empty.sh tests/mock_serialusb_cpx.sh tests/mock_provision_launcher.sh 2>/dev/null || true
 	./$(TEST_A6A)
 	./$(TEST_A6B)
 	./$(TEST_A6C)
+	./$(TEST_A7)
 
 test-a6a: $(TEST_A6A)
 	./$(TEST_A6A)
@@ -89,6 +100,9 @@ test-a6b: $(TEST_A6B)
 
 test-a6c: $(TEST_A6C)
 	./$(TEST_A6C)
+
+test-a7: $(TEST_A7)
+	./$(TEST_A7)
 
 clean:
 	rm -rf $(BUILD-DIR) $(TARGET-DIR)

@@ -1,6 +1,7 @@
 #include "ipc_server.h"
 
 #include "ipc_v1.h"
+#include "provision.h"
 #include "stage1_refresh.h"
 /* stage1_refresh_shutdown on *stop */
 
@@ -217,6 +218,7 @@ int ipc_server_run(int listen_fd, volatile const sig_atomic_t *stop) {
 
     for (;;) {
         if (*stop) {
+            provision_shutdown();
             stage1_refresh_shutdown();
             break;
         }
@@ -260,6 +262,7 @@ int ipc_server_run(int listen_fd, volatile const sig_atomic_t *stop) {
         }
         check_timeouts();
         stage1_refresh_tick();
+        provision_tick();
         if (pr == 0) {
             continue;
         }

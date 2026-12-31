@@ -2,6 +2,7 @@
 #include "ipc_server.h"
 #include "ipc_v1.h"
 #include "manager_runtime.h"
+#include "provision.h"
 #include "stage1_refresh.h"
 
 #include <errno.h>
@@ -100,6 +101,8 @@ int main(int argc, char **argv) {
     device_state_init();
     device_state_load(state_dir);
     stage1_refresh_init(state_dir);
+    provision_init(state_dir);
+    provision_configure_paths();
 
     fprintf(stderr, "android_usb_serial manager: ready (pid %d, run_dir %s)\n", (int)getpid(), run_dir);
 
@@ -108,6 +111,7 @@ int main(int argc, char **argv) {
     }
 
     fprintf(stderr, "android_usb_serial manager: shutting down\n");
+    provision_shutdown();
     stage1_refresh_shutdown();
     ipc_server_close_all();
     close(listen_fd);

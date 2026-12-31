@@ -1,5 +1,5 @@
 #include "device_state.h"
-#include "stage1_refresh.h"
+#include "provision.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -27,7 +27,7 @@ static void format_vid_pid(int dec, char *buf, size_t n) {
     snprintf(buf, n, "0x%04X", dec & 0xFFFF);
 }
 
-static const char *state_string(device_ipc_state_t s) {
+const char *device_state_ipc_name(device_ipc_state_t s) {
     switch (s) {
     case DS_CANDIDATE:
         return "candidate";
@@ -35,9 +35,21 @@ static const char *state_string(device_ipc_state_t s) {
         return "not_serial_capable";
     case DS_DISCONNECTED:
         return "disconnected";
+    case DS_AUTHORIZATION_PENDING:
+        return "authorization_pending";
+    case DS_AUTHORIZATION_DENIED:
+        return "authorization_denied";
+    case DS_BRIDGE_STARTING:
+        return "bridge_starting";
+    case DS_FAILED:
+        return "failed";
     default:
         return "unknown";
     }
+}
+
+static const char *state_string(device_ipc_state_t s) {
+    return device_state_ipc_name(s);
 }
 
 void device_state_init(void) {
@@ -136,6 +148,18 @@ static int find_row_index(const char *usb_path) {
     return -1;
 }
 
+static int provision_in_flight_state(device_ipc_state_t s) {
+    return s == DS_AUTHORIZATION_PENDING || s == DS_BRIDGE_STARTING;
+}
+
+int device_state_provision_in_flight(const char *usb_path) {
+    int idx = find_row_index(usb_path);
+    if (idx < 0) {
+        return 0;
+    }
+    return provision_in_flight_state(g_rows[idx].state) || g_rows[idx].launcher_pid > 0;
+}
+
 static void upsert_row(const device_classification_t *c, device_ipc_state_t state) {
     int idx = find_row_index(c->device.path);
     device_row_t *r;
@@ -155,7 +179,42 @@ static void upsert_row(const device_classification_t *c, device_ipc_state_t stat
     r->state = state;
     r->last_error[0] = '\0';
     r->disconnected_at = 0;
+    r->provision_batch[0] = '\0';
+    r->launcher_pid = 0;
+    r->provision_started_at = 0;
     format_iso8601(time(NULL), r->updated_at, sizeof(r->updated_at));
+}
+
+int device_state_set_provision_state(const char *usb_path, device_ipc_state_t state, const char *last_error,
+                                     const char *provision_batch, pid_t launcher_pid) {
+    int idx = find_row_index(usb_path);
+    if (idx < 0) {
+        return -1;
+    }
+    device_row_t *r = &g_rows[idx];
+    r->state = state;
+    if (last_error != NULL) {
+        strncpy(r->last_error, last_error, sizeof(r->last_error) - 1);
+    }
+    if (provision_batch != NULL && provision_batch[0] != '\0') {
+        strncpy(r->provision_batch, provision_batch, sizeof(r->provision_batch) - 1);
+    }
+    if (launcher_pid >= 0) {
+        r->launcher_pid = launcher_pid;
+    }
+    if (state == DS_AUTHORIZATION_PENDING || state == DS_BRIDGE_STARTING) {
+        if (r->provision_started_at == 0) {
+            r->provision_started_at = time(NULL);
+        }
+    } else if (state != DS_AUTHORIZATION_DENIED && state != DS_FAILED) {
+        r->provision_started_at = 0;
+    }
+    if (launcher_pid == 0) {
+        r->launcher_pid = 0;
+    }
+    format_iso8601(time(NULL), r->updated_at, sizeof(r->updated_at));
+    g_generation++;
+    return device_state_save(NULL);
 }
 
 int device_state_apply_classification(const enumeration_classification_t *classified) {
@@ -166,9 +225,28 @@ int device_state_apply_classification(const enumeration_classification_t *classi
     int present_count = 0;
     for (int i = 0; i < classified->device_count; i++) {
         const device_classification_t *c = &classified->devices[i];
-        device_ipc_state_t st = (c->capability == SERIAL_CAP_CDC_ACM_CANDIDATE) ? DS_CANDIDATE
-                                                                                : DS_NOT_SERIAL_CAPABLE;
-        upsert_row(c, st);
+        int idx = find_row_index(c->device.path);
+        device_ipc_state_t desired = (c->capability == SERIAL_CAP_CDC_ACM_CANDIDATE) ? DS_CANDIDATE
+                                                                                     : DS_NOT_SERIAL_CAPABLE;
+
+        if (desired == DS_NOT_SERIAL_CAPABLE) {
+            if (idx >= 0 && provision_in_flight_state(g_rows[idx].state)) {
+                provision_kill_launcher_for_path(c->device.path);
+            }
+            upsert_row(c, DS_NOT_SERIAL_CAPABLE);
+        } else if (idx < 0) {
+            upsert_row(c, DS_CANDIDATE);
+        } else if (provision_in_flight_state(g_rows[idx].state)) {
+            format_vid_pid(c->device.vendor_id, g_rows[idx].vid, sizeof(g_rows[idx].vid));
+            format_vid_pid(c->device.product_id, g_rows[idx].pid, sizeof(g_rows[idx].pid));
+            g_rows[idx].disconnected_at = 0;
+        } else if (g_rows[idx].state == DS_AUTHORIZATION_DENIED || g_rows[idx].state == DS_FAILED) {
+            format_vid_pid(c->device.vendor_id, g_rows[idx].vid, sizeof(g_rows[idx].vid));
+            format_vid_pid(c->device.product_id, g_rows[idx].pid, sizeof(g_rows[idx].pid));
+            g_rows[idx].disconnected_at = 0;
+        } else {
+            upsert_row(c, DS_CANDIDATE);
+        }
         if (present_count < USB_ENUM_MAX_DEVICES) {
             present[present_count++] = c->device.path;
         }
@@ -183,8 +261,14 @@ int device_state_apply_classification(const enumeration_classification_t *classi
             }
         }
         if (!found && g_rows[i].state != DS_DISCONNECTED) {
+            if (provision_in_flight_state(g_rows[i].state) || g_rows[i].launcher_pid > 0) {
+                provision_kill_launcher_for_path(g_rows[i].usb_path);
+            }
             g_rows[i].state = DS_DISCONNECTED;
             g_rows[i].disconnected_at = now;
+            g_rows[i].launcher_pid = 0;
+            g_rows[i].provision_started_at = 0;
+            strncpy(g_rows[i].last_error, "usb_unplugged", sizeof(g_rows[i].last_error) - 1);
             format_iso8601(now, g_rows[i].updated_at, sizeof(g_rows[i].updated_at));
         }
     }
@@ -218,6 +302,17 @@ void device_state_get_snapshot(device_snapshot_t *snap) {
     for (int i = 0; i < g_row_count; i++) {
         snap->rows[i] = g_rows[i];
     }
+}
+
+int device_state_count_pending_summary(void) {
+    int n = 0;
+    for (int i = 0; i < g_row_count; i++) {
+        device_ipc_state_t s = g_rows[i].state;
+        if (s == DS_AUTHORIZATION_PENDING || s == DS_BRIDGE_STARTING) {
+            n++;
+        }
+    }
+    return n;
 }
 
 int device_state_find_path(const char *usb_path, device_row_t *out) {
