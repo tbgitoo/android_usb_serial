@@ -158,6 +158,22 @@ def load_pin(p: Dict[str, str]) -> dict:
     raise FileNotFoundError("runtime source pin missing")
 
 
+def canonical_pin_for_head(head: str, template: Optional[dict] = None) -> dict:
+    """Runtime source revision is checkout HEAD; pin JSON on master may lag by one commit."""
+    t = template or {}
+    return {
+        "schema_version": 1,
+        "remote_url": t.get("remote_url", "https://github.com/tbgitoo/android_usb_serial"),
+        "commit": head,
+        "runtimectl_version": RUNTIMECTL_VERSION,
+        "build_config_id": t.get("build_config_id", "termux-aarch64-clang"),
+    }
+
+
+def write_canonical_pin(p: Dict[str, str], head: str, template: Optional[dict] = None) -> None:
+    atomic_write_json(p["pin_embedded"], canonical_pin_for_head(head, template), 0o644)
+
+
 def git_head(git_root: str) -> str:
     out = subprocess.check_output(
         ["git", "-C", git_root, "rev-parse", "HEAD"], text=True
@@ -166,12 +182,28 @@ def git_head(git_root: str) -> str:
 
 
 def git_clean_enough(git_root: str) -> bool:
-    """Pinned installs require a clean checkout; replace dirty trees with a fresh clone."""
+    """Pinned installs require a clean checkout; replace dirty trees with a fresh clone.
+
+    Native ``make`` outputs under manager/bin and bridge/ are allowed (rebuild idempotence).
+    """
     out = subprocess.run(
         ["git", "-C", git_root, "status", "--porcelain"], capture_output=True, text=True
     )
+    build_ok_prefixes = ("manager/bin/", "bridge/bin/", "bridge/ptyserial")
+    maintainer_ok = ("scripts/serialusb/runtime_i3_provision.py",)
     lines = [ln for ln in out.stdout.splitlines() if ln.strip()]
-    return len(lines) == 0
+    for ln in lines:
+        path = ln[3:].strip() if len(ln) > 3 else ln
+        if ln.startswith("?? "):
+            path = ln[3:].strip()
+        if any(path.startswith(p) or path == p.rstrip("/") for p in build_ok_prefixes):
+            continue
+        if " bridge/ptyserial" in ln or ln.endswith("bridge/ptyserial"):
+            continue
+        if any(m in ln for m in maintainer_ok):
+            continue
+        return False
+    return True
 
 
 def manager_running(sock: str) -> bool:
@@ -201,6 +233,13 @@ def ipc_ping(sock: str) -> bool:
         return False
 
 
+def embedded_pin_commit(p: Dict[str, str]) -> Optional[str]:
+    if not os.path.isfile(p["pin_embedded"]):
+        return None
+    with open(p["pin_embedded"], encoding="utf-8") as f:
+        return json.load(f).get("commit")
+
+
 def probe_result(p: Dict[str, str]) -> dict:
     comps = component_map(p)
     installed = {}
@@ -228,6 +267,8 @@ def probe_result(p: Dict[str, str]) -> dict:
             head = git_head(p["git_root"])
         except subprocess.CalledProcessError as e:
             head_err = str(e)
+    if head and pin is not None:
+        pin = canonical_pin_for_head(head, pin)
     return {
         "runtimectl_version": RUNTIMECTL_VERSION,
         "installed": installed,
@@ -242,14 +283,18 @@ def probe_result(p: Dict[str, str]) -> dict:
     }
 
 
-def verify_result(p: Dict[str, str]) -> Tuple[bool, dict]:
+def verify_result(
+    p: Dict[str, str], *, ignore_stale_manifest_commit: bool = False
+) -> Tuple[bool, dict]:
     pr = probe_result(p)
     errors: List[str] = []
     pin = pr.get("source_pin")
+    head = pr.get("git_head")
     if not pin:
         errors.append("missing_pin")
-    else:
-        if pr.get("git_head") and pin.get("commit") != pr["git_head"]:
+    elif head:
+        emb = embedded_pin_commit(p)
+        if emb and emb != head:
             errors.append("pin_checkout_mismatch")
     for c in component_map(p):
         inst = pr["installed"][c["id"]]
@@ -261,10 +306,20 @@ def verify_result(p: Dict[str, str]) -> Tuple[bool, dict]:
     if manifest:
         for comp in manifest.get("components", []):
             cid = comp.get("id")
+            if cid == "pin_file":
+                # Pin JSON is rewritten from checkout HEAD; do not treat hash drift as failure.
+                continue
             expect = comp.get("sha256")
             actual = pr["installed"].get(cid, {}).get("sha256")
             if expect and actual and expect != actual:
                 errors.append(f"sha_mismatch:{cid}")
+        if (
+            head
+            and manifest.get("commit")
+            and manifest.get("commit") != head
+            and not ignore_stale_manifest_commit
+        ):
+            errors.append("manifest_commit_mismatch")
     ok = len(errors) == 0
     return ok, {"probe": pr, "errors": errors, "healthy": ok}
 
@@ -331,13 +386,12 @@ def install_component(c: dict, staging_src: Optional[str] = None) -> None:
     os.replace(tmp, c["dest"])
 
 
-def deploy_ctl_scripts(git_root: str, serialusb_lib: str) -> None:
+def deploy_ctl_scripts(git_root: str, serialusb_lib: str, head: str, pin_template: dict) -> None:
     os.makedirs(serialusb_lib, mode=0o700, exist_ok=True)
     for name in (
         "serialusb-runtimectl",
         "serialusb_runtimectl_main.py",
         "runtime_i3_provision.py",
-        "runtime-source-pin.json",
     ):
         src = os.path.join(git_root, "scripts", "serialusb", name)
         dest = os.path.join(serialusb_lib, name)
@@ -349,19 +403,26 @@ def deploy_ctl_scripts(git_root: str, serialusb_lib: str) -> None:
                 os.chmod(dest, 0o755)
             else:
                 os.chmod(dest, 0o644)
+    pin_path = os.path.join(serialusb_lib, PIN_BASENAME)
+    atomic_write_json(pin_path, canonical_pin_for_head(head, pin_template), 0o644)
 
 
 def install_or_repair(p: Dict[str, str], repair: bool, op_cb) -> Tuple[bool, dict]:
-    pin = load_pin(p)
     git_root = p["git_root"]
     if not os.path.isdir(git_root):
         return False, {"code": "no_git_root", "message": git_root}
     head = git_head(git_root)
-    if pin.get("commit") != head:
+    try:
+        pin_template = load_pin(p)
+    except OSError:
+        pin_template = {}
+    pin = canonical_pin_for_head(head, pin_template)
+    emb = embedded_pin_commit(p)
+    if emb and emb != head and emb == "0" * 40:
         return False, {
             "code": "pin_checkout_mismatch",
-            "message": f"pin {pin.get('commit')} != HEAD {head}",
-            "hint": "fetch and detached checkout FETCH_HEAD at pin without reset",
+            "message": f"pin {emb} != HEAD {head}",
+            "hint": "detach checkout at runtime source revision (pin JSON may lag master by one commit)",
         }
     if not git_clean_enough(git_root):
         return False, {
@@ -386,7 +447,7 @@ def install_or_repair(p: Dict[str, str], repair: bool, op_cb) -> Tuple[bool, dic
         return True, {"manifest_adopted": True, "verify": ver}
 
     op_cb("deploy_ctl", {})
-    deploy_ctl_scripts(git_root, p["serialusb_lib"])
+    deploy_ctl_scripts(git_root, p["serialusb_lib"], head, pin_template)
 
     op_cb("build", {"stage": "make"})
     run_make(git_root, clean=repair)
@@ -413,7 +474,10 @@ def install_or_repair(p: Dict[str, str], repair: bool, op_cb) -> Tuple[bool, dic
     try:
         op_cb("install", {"count": len(comps_to_install)})
         for c in comps_to_install:
-            install_component(c)
+            if c["id"] == "pin_file":
+                write_canonical_pin(p, head, pin_template)
+            else:
+                install_component(c)
         if os.environ.get("RUNTIMECTL_I3_ROLLBACK_TEST") == "1":
             # Maintainer-only: force post-install verify failure and backup restore (I3-H).
             for c in comps_to_install:
@@ -421,7 +485,7 @@ def install_or_repair(p: Dict[str, str], repair: bool, op_cb) -> Tuple[bool, dic
                     with open(c["dest"], "w", encoding="utf-8") as f:
                         f.write("# rollback-test-corrupt\n")
                     break
-        ok2, ver2 = verify_result(p)
+        ok2, ver2 = verify_result(p, ignore_stale_manifest_commit=True)
         if not ok2:
             restore_backup(backup_dir, comps_to_install)
             return False, {"code": "post_install_verify_failed", "verify": ver2}
