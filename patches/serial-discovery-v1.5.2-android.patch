@@ -1,0 +1,436 @@
+diff --git a/sync/manager_ipc_android.go b/sync/manager_ipc_android.go
+new file mode 100644
+index 0000000..8441dcc
+--- /dev/null
++++ b/sync/manager_ipc_android.go
+@@ -0,0 +1,206 @@
++//go:build android
++
++package sync
++
++import (
++	"bufio"
++	"context"
++	"encoding/json"
++	"errors"
++	"fmt"
++	"net"
++	"os"
++	"path/filepath"
++	"strings"
++	"time"
++
++	"go.bug.st/serial/enumerator"
++)
++
++const (
++	ipcVersion             = 1
++	managerConnectTimeout  = 2 * time.Second
++	managerRequestTimeout  = 30 * time.Second
++	maxNDJSONLineBytes     = 65536
++)
++
++type ipcListPortsParams struct {
++	Provision      bool   `json:"provision"`
++	ProvisionBatch string `json:"provision_batch,omitempty"`
++}
++
++type ipcRequest struct {
++	IpcVersion int                `json:"ipc_version"`
++	ID         string             `json:"id"`
++	Method     string             `json:"method"`
++	Params     ipcListPortsParams `json:"params"`
++}
++
++type ipcErrorBody struct {
++	Code    string `json:"code"`
++	Message string `json:"message"`
++}
++
++type ipcPortRow struct {
++	PtyPath string `json:"pty_path"`
++	Vid     string `json:"vid"`
++	Pid     string `json:"pid"`
++}
++
++type ipcListPortsResult struct {
++	Ports          []ipcPortRow `json:"ports"`
++	ProvisionBatch string       `json:"provision_batch,omitempty"`
++}
++
++type ipcResponse struct {
++	IpcVersion int                 `json:"ipc_version"`
++	ID         string              `json:"id"`
++	OK         bool                `json:"ok"`
++	Result     *ipcListPortsResult `json:"result,omitempty"`
++	Error      *ipcErrorBody       `json:"error,omitempty"`
++}
++
++func managerSocketPath() (string, error) {
++	if override := os.Getenv("ANDROID_USB_SERIAL_RUN_DIR"); override != "" {
++		return filepath.Join(override, "manager.sock"), nil
++	}
++	home, err := os.UserHomeDir()
++	if err != nil {
++		return "", err
++	}
++	return filepath.Join(home, ".android_usb_serial", "run", "manager.sock"), nil
++}
++
++func normalizeHexID(s string) (string, error) {
++	s = strings.TrimSpace(s)
++	if s == "" {
++		return "", errors.New("empty id")
++	}
++	s = strings.TrimPrefix(strings.TrimPrefix(s, "0x"), "0X")
++	if s == "" {
++		return "", errors.New("invalid id")
++	}
++	return strings.ToUpper(s), nil
++}
++
++func portRowsToDetails(rows []ipcPortRow) ([]*enumerator.PortDetails, error) {
++	out := make([]*enumerator.PortDetails, 0, len(rows))
++	for _, row := range rows {
++		if row.PtyPath == "" {
++			return nil, errors.New("port missing pty_path")
++		}
++		vid, err := normalizeHexID(row.Vid)
++		if err != nil {
++			return nil, fmt.Errorf("port %s: vid: %w", row.PtyPath, err)
++		}
++		pid, err := normalizeHexID(row.Pid)
++		if err != nil {
++			return nil, fmt.Errorf("port %s: pid: %w", row.PtyPath, err)
++		}
++		out = append(out, &enumerator.PortDetails{
++			Name:  row.PtyPath,
++			IsUSB: true,
++			VID:   vid,
++			PID:   pid,
++		})
++	}
++	return out, nil
++}
++
++func listPortsFromManager(ctx context.Context, provision bool, provisionBatch, requestID string) ([]*enumerator.PortDetails, error) {
++	sockPath, err := managerSocketPath()
++	if err != nil {
++		return nil, err
++	}
++	dialer := net.Dialer{Timeout: managerConnectTimeout}
++	conn, err := dialer.DialContext(ctx, "unix", sockPath)
++	if err != nil {
++		return nil, fmt.Errorf("connect %s: %w", sockPath, err)
++	}
++	defer conn.Close()
++
++	req := ipcRequest{
++		IpcVersion: ipcVersion,
++		ID:         requestID,
++		Method:     "LIST_PORTS",
++		Params: ipcListPortsParams{
++			Provision:      provision,
++			ProvisionBatch: provisionBatch,
++		},
++	}
++	line, err := json.Marshal(req)
++	if err != nil {
++		return nil, err
++	}
++	if len(line) > maxNDJSONLineBytes {
++		return nil, errors.New("request too large")
++	}
++	line = append(line, '\n')
++
++	deadline := time.Now().Add(managerRequestTimeout)
++	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
++		deadline = d
++	}
++	if err := conn.SetDeadline(deadline); err != nil {
++		return nil, err
++	}
++	if _, err := conn.Write(line); err != nil {
++		return nil, fmt.Errorf("write: %w", err)
++	}
++
++	reader := bufio.NewReader(conn)
++	respLine, err := reader.ReadBytes('\n')
++	if err != nil {
++		return nil, fmt.Errorf("read: %w", err)
++	}
++	if len(respLine) > maxNDJSONLineBytes {
++		return nil, errors.New("message_too_large")
++	}
++	respLine = bytesTrimSpace(respLine)
++	if len(respLine) == 0 {
++		return nil, errors.New("empty response")
++	}
++
++	var resp ipcResponse
++	if err := json.Unmarshal(respLine, &resp); err != nil {
++		return nil, fmt.Errorf("invalid_json: %w", err)
++	}
++	if resp.IpcVersion != ipcVersion {
++		return nil, fmt.Errorf("unsupported_ipc_version: %d", resp.IpcVersion)
++	}
++	if resp.ID != requestID {
++		return nil, fmt.Errorf("response id mismatch: got %q want %q", resp.ID, requestID)
++	}
++	if !resp.OK {
++		if resp.Error != nil {
++			return nil, fmt.Errorf("%s: %s", resp.Error.Code, resp.Error.Message)
++		}
++		return nil, errors.New("manager error")
++	}
++	if resp.Result == nil {
++		return nil, errors.New("missing result")
++	}
++	return portRowsToDetails(resp.Result.Ports)
++}
++
++func bytesTrimSpace(b []byte) []byte {
++	return []byte(strings.TrimSpace(string(b)))
++}
++
++type throttledErrorReporter struct {
++	last   string
++	lastAt time.Time
++	window time.Duration
++}
++
++func (t *throttledErrorReporter) report(msg string, errorCB func(string)) {
++	now := time.Now()
++	if msg == t.last && now.Sub(t.lastAt) < t.window {
++		return
++	}
++	t.last = msg
++	t.lastAt = now
++	if errorCB != nil {
++		errorCB(msg)
++	}
++}
+\ No newline at end of file
+diff --git a/sync/sync_android.go b/sync/sync_android.go
+new file mode 100644
+index 0000000..e2744b3
+--- /dev/null
++++ b/sync/sync_android.go
+@@ -0,0 +1,72 @@
++//go:build android
++
++package sync
++
++import (
++	"context"
++	"crypto/rand"
++	"encoding/hex"
++	"fmt"
++	"sync/atomic"
++	"time"
++
++	discovery "github.com/arduino/pluggable-discovery-protocol-handler/v2"
++	"go.bug.st/serial/enumerator"
++)
++
++const androidPollInterval = 3 * time.Second
++
++var androidRequestSeq uint64
++
++func newProvisionBatch() string {
++	var b [16]byte
++	if _, err := rand.Read(b[:]); err != nil {
++		return fmt.Sprintf("batch-%d", time.Now().UnixNano())
++	}
++	return hex.EncodeToString(b[:])
++}
++
++func nextRequestID() string {
++	n := atomic.AddUint64(&androidRequestSeq, 1)
++	return fmt.Sprintf("sd-%d", n)
++}
++
++// Start begins manager-backed port synchronization for Android.
++// It returns promptly and polls android_usb_serial manager IPC v1 in a background goroutine.
++func Start(ctx context.Context, eventCB discovery.EventCallback, errorCB discovery.ErrorCallback) error {
++	go runAndroidSync(ctx, eventCB, errorCB)
++	return nil
++}
++
++func runAndroidSync(ctx context.Context, eventCB discovery.EventCallback, errorCB discovery.ErrorCallback) {
++	batch := newProvisionBatch()
++	var old []*enumerator.PortDetails
++	reporter := &throttledErrorReporter{window: 30 * time.Second}
++
++	poll := func(provision bool) {
++		if ctx.Err() != nil {
++			return
++		}
++		ports, err := listPortsFromManager(ctx, provision, batch, nextRequestID())
++		if err != nil {
++			reporter.report(fmt.Sprintf("LIST_PORTS: %v", err), errorCB)
++			return
++		}
++		processUpdates(old, ports, eventCB)
++		old = ports
++	}
++
++	poll(true)
++
++	ticker := time.NewTicker(androidPollInterval)
++	defer ticker.Stop()
++
++	for {
++		select {
++		case <-ctx.Done():
++			return
++		case <-ticker.C:
++			poll(false)
++		}
++	}
++}
+\ No newline at end of file
+diff --git a/sync/sync_android_test.go b/sync/sync_android_test.go
+new file mode 100644
+index 0000000..a6bb00a
+--- /dev/null
++++ b/sync/sync_android_test.go
+@@ -0,0 +1,124 @@
++//go:build android
++
++package sync
++
++import (
++	"bufio"
++	"context"
++	"encoding/json"
++	"fmt"
++	"net"
++	"path/filepath"
++	"sync"
++	"testing"
++	"time"
++
++	discovery "github.com/arduino/pluggable-discovery-protocol-handler/v2"
++)
++
++func TestAndroidMockManagerIPC(t *testing.T) {
++	dir := t.TempDir()
++	sockPath := filepath.Join(dir, "manager.sock")
++	t.Setenv("ANDROID_USB_SERIAL_RUN_DIR", dir)
++
++	ln, err := net.Listen("unix", sockPath)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer ln.Close()
++
++	seq := []string{
++		`{"ipc_version":1,"id":"%s","ok":true,"result":{"ports":[],"provision_batch":"mock-batch"}}`,
++		`{"ipc_version":1,"id":"%s","ok":true,"result":{"ports":[{"usb_path":"/dev/bus/usb/001/002","pty_path":"/dev/pts/7","vid":"0x239A","pid":"0x8018"}]}}`,
++		`{"ipc_version":1,"id":"%s","ok":true,"result":{"ports":[{"usb_path":"/dev/bus/usb/001/002","pty_path":"/dev/pts/7","vid":"0x239A","pid":"0x8018"}]}}`,
++		`{"ipc_version":1,"id":"%s","ok":true,"result":{"ports":[]}}`,
++	}
++	var step int
++	var mu sync.Mutex
++
++	go func() {
++		for {
++			conn, err := ln.Accept()
++			if err != nil {
++				return
++			}
++			go func(c net.Conn) {
++				defer c.Close()
++				reader := bufio.NewReader(c)
++				line, err := reader.ReadBytes('\n')
++				if err != nil {
++					return
++				}
++				var req ipcRequest
++				if err := json.Unmarshal(line, &req); err != nil {
++					return
++				}
++				if req.Method != "LIST_PORTS" {
++					return
++				}
++				if req.IpcVersion != 1 {
++					return
++				}
++				if len(seq) > 0 && req.Params.Provision != (step == 0) {
++					t.Errorf("step %d: provision=%v", step, req.Params.Provision)
++				}
++				mu.Lock()
++				idx := step
++				if step < len(seq) {
++					step++
++				}
++				mu.Unlock()
++				if idx >= len(seq) {
++					idx = len(seq) - 1
++				}
++				resp := fmt.Sprintf(seq[idx], req.ID)
++				_, _ = c.Write([]byte(resp + "\n"))
++			}(conn)
++		}
++	}()
++
++	var muEv sync.Mutex
++	var adds, removes []string
++	ctx, cancel := context.WithCancel(context.Background())
++	defer cancel()
++
++	if err := Start(ctx, func(event string, port *discovery.Port) {
++		muEv.Lock()
++		defer muEv.Unlock()
++		if event == "add" {
++			adds = append(adds, port.Address)
++		}
++		if event == "remove" {
++			removes = append(removes, port.Address)
++		}
++	}, func(err string) {
++		t.Log("errorCB:", err)
++	}); err != nil {
++		t.Fatal(err)
++	}
++
++	deadline := time.Now().Add(12 * time.Second)
++	for time.Now().Before(deadline) {
++		muEv.Lock()
++		ok := len(adds) >= 1 && len(removes) >= 1
++		muEv.Unlock()
++		if ok {
++			break
++		}
++		time.Sleep(200 * time.Millisecond)
++	}
++	cancel()
++	time.Sleep(100 * time.Millisecond)
++
++	muEv.Lock()
++	defer muEv.Unlock()
++	if len(adds) != 1 || adds[0] != "/dev/pts/7" {
++		t.Fatalf("adds=%v", adds)
++	}
++	if len(removes) != 1 || removes[0] != "/dev/pts/7" {
++		t.Fatalf("removes=%v", removes)
++	}
++	if len(adds) > 2 {
++		t.Fatalf("duplicate add events: %v", adds)
++	}
++}
+\ No newline at end of file
+diff --git a/sync/sync_linux.go b/sync/sync_linux.go
+index 3ec0f7e..a6523d3 100644
+--- a/sync/sync_linux.go
++++ b/sync/sync_linux.go
+@@ -15,6 +15,8 @@
+ // a commercial license, send an email to license@arduino.cc.
+ //
+ 
++//go:build linux && !android
++
+ package sync
+ 
+ import (
