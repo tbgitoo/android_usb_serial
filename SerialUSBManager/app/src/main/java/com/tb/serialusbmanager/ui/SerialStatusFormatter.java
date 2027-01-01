@@ -30,7 +30,7 @@ public final class SerialStatusFormatter {
             return "UNKNOWN";
         }
         if (row == null || row.state.isEmpty()) {
-            return "No manager record";
+            return "Waiting for manager (Stage-1 refresh…)";
         }
         return row.state;
     }
@@ -78,8 +78,8 @@ public final class SerialStatusFormatter {
         if (!managerReachable) {
             return "UNKNOWN";
         }
-        if (row == null) {
-            return "UNKNOWN";
+        if (row == null || row.state.isEmpty()) {
+            return "Waiting for manager record";
         }
         switch (row.state) {
             case "candidate":

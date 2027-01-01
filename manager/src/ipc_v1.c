@@ -384,6 +384,8 @@ int ipc_dispatch_client_request(const ipc_request_t *req, char *out_buf, size_t 
         return ipc_format_ping_ok(out_buf, out_buflen, req->id, uptime);
     }
     if (strcmp(req->method, "GET_STATUS") == 0) {
+        /* APK {@code status} / GUI refresh: kick serialusb-list so Stage-1 ingest stays near real time. */
+        stage1_refresh_kick();
         device_snapshot_t snap;
         device_state_get_snapshot(&snap);
         const char *filter = (req->has_usb_path && req->usb_path[0] != '\0') ? req->usb_path : NULL;

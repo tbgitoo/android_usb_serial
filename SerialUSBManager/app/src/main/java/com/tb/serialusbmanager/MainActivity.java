@@ -90,7 +90,6 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
                         return;
                     }
                     refreshEnumeration();
-                    runtimeCoordinator.scheduleStatusOnForegroundUsbEvent();
                 }
             };
 
@@ -507,9 +506,8 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
             paths.add(d.path);
         }
         if (runtimeCoordinator != null
-                && count > 0
                 && (lastEnumeratedUsbPaths == null || !lastEnumeratedUsbPaths.equals(paths))) {
-            runtimeCoordinator.scheduleStatusOnForegroundUsbEvent();
+            runtimeCoordinator.onUsbEnumerationPathsChanged(paths);
         }
         lastEnumeratedUsbPaths = paths;
 

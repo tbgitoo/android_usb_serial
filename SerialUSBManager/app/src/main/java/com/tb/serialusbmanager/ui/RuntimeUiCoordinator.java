@@ -34,6 +34,8 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 
 /** I4: Termux runtime requests, correlation, and refresh scheduling. */
@@ -54,7 +56,10 @@ public final class RuntimeUiCoordinator
     private static final long BOOTSTRAP_TIMEOUT_MS = 90_000L;
     private static final long LONG_OP_POLL_MS = 4_000L;
     /** Coalesce burst attach/detach events into one ctl {@code status} (§4.7). */
-    private static final long USB_STATUS_DEBOUNCE_MS = 150L;
+    private static final long USB_STATUS_DEBOUNCE_MS = 80L;
+    /** After USB topology change, poll until manager Stage-1 lists each {@code usb_path}. */
+    private static final long USB_INGEST_STATUS_POLL_MS = 300L;
+    private static final int USB_INGEST_STATUS_POLL_MAX = 20;
     private static final long CONNECT_STATUS_POLL_MS = 1500L;
     private static final int CONNECT_STATUS_POLL_MAX = 200;
 
@@ -147,6 +152,8 @@ public final class RuntimeUiCoordinator
     private int buildDepsInstallTotal;
     private @Nullable String pendingConnectUsbPath;
     private int connectStatusPollCount;
+    private @Nullable Set<String> usbPathsAwaitingManagerRecord;
+    private int usbIngestPollCount;
     private final Runnable connectStatusPoll =
             new Runnable() {
                 @Override
@@ -204,6 +211,29 @@ public final class RuntimeUiCoordinator
                     dispatchManagerStatusIfRuntimeReady();
                 }
             };
+    private final Runnable usbIngestStatusPoll =
+            new Runnable() {
+                @Override
+                public void run() {
+                    if (!ownsForegroundUi() || usbPathsAwaitingManagerRecord == null) {
+                        return;
+                    }
+                    usbIngestPollCount++;
+                    if (usbIngestPollCount > USB_INGEST_STATUS_POLL_MAX) {
+                        usbPathsAwaitingManagerRecord = null;
+                        return;
+                    }
+                    if (pathsHaveManagerRecords(usbPathsAwaitingManagerRecord)) {
+                        usbPathsAwaitingManagerRecord = null;
+                        publish();
+                        return;
+                    }
+                    dispatchManagerStatusIfRuntimeReady();
+                    if (usbPathsAwaitingManagerRecord != null && ownsForegroundUi()) {
+                        mainHandler.postDelayed(this, USB_INGEST_STATUS_POLL_MS);
+                    }
+                }
+            };
     private final Runnable transportPoll =
             new Runnable() {
                 @Override
@@ -237,7 +267,10 @@ public final class RuntimeUiCoordinator
         mainHandler.removeCallbacks(longOpPoll);
         mainHandler.removeCallbacks(bootstrapTimeoutWatch);
         mainHandler.removeCallbacks(usbStatusDebounce);
+        mainHandler.removeCallbacks(usbIngestStatusPoll);
         mainHandler.removeCallbacks(connectStatusPoll);
+        usbPathsAwaitingManagerRecord = null;
+        usbIngestPollCount = 0;
     }
 
     private void clearPendingConnect() {
@@ -804,6 +837,52 @@ public final class RuntimeUiCoordinator
         mainHandler.postDelayed(usbStatusDebounce, USB_STATUS_DEBOUNCE_MS);
     }
 
+    /**
+     * USB enumeration changed while foreground: ctl {@code status} (kicks manager Stage-1 via
+     * GET_STATUS) and poll until each path has a manager device row.
+     */
+    public void onUsbEnumerationPathsChanged(Set<String> usbPaths) {
+        if (!ownsForegroundUi()) {
+            return;
+        }
+        if (usbPaths == null || usbPaths.isEmpty()) {
+            usbPathsAwaitingManagerRecord = null;
+            usbIngestPollCount = 0;
+            mainHandler.removeCallbacks(usbIngestStatusPoll);
+            scheduleStatusOnForegroundUsbEvent();
+            return;
+        }
+        usbPathsAwaitingManagerRecord = new HashSet<>(usbPaths);
+        usbIngestPollCount = 0;
+        mainHandler.removeCallbacks(usbIngestStatusPoll);
+        scheduleStatusOnForegroundUsbEvent();
+        mainHandler.postDelayed(usbIngestStatusPoll, USB_INGEST_STATUS_POLL_MS);
+    }
+
+    private boolean pathsHaveManagerRecords(Set<String> usbPaths) {
+        if (!managerIndex.managerReachable) {
+            return false;
+        }
+        for (String path : usbPaths) {
+            ManagerStatusIndex.DeviceRow row = managerIndex.rowForPath(path);
+            if (row == null || row.state.isEmpty()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void evaluateUsbIngestProgress() {
+        if (usbPathsAwaitingManagerRecord == null) {
+            return;
+        }
+        if (pathsHaveManagerRecords(usbPathsAwaitingManagerRecord)) {
+            usbPathsAwaitingManagerRecord = null;
+            usbIngestPollCount = 0;
+            mainHandler.removeCallbacks(usbIngestStatusPoll);
+        }
+    }
+
     /** Same ctl refresh policy as {@link #refreshAll()} without operation-record query. */
     private void dispatchManagerStatusIfRuntimeReady() {
         if (!ownsForegroundUi() && !nativeInstallUiActive() && !automatedSetupActive) {
@@ -1345,6 +1424,7 @@ public final class RuntimeUiCoordinator
                 lastStatusWallMs = System.currentTimeMillis();
                 transportMessage = "";
                 evaluateConnectProgress();
+                evaluateUsbIngestProgress();
             } else if (RuntimeConstants.KIND_RUNTIME_RESULT.equals(snapshot.kind)
                     && snapshot.resultJson != null) {
                 JSONObject result = new JSONObject(snapshot.resultJson);
