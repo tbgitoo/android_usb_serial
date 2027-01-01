@@ -123,6 +123,13 @@ static int valid_usb_path(const char *p) {
     return 1;
 }
 
+static int launcher_process_alive(pid_t pid) {
+    if (pid <= 0) {
+        return 0;
+    }
+    return kill(pid, 0) == 0;
+}
+
 static void kill_launcher_pgid(pid_t pid) {
     if (pid <= 0) {
         return;
@@ -150,10 +157,8 @@ void provision_disconnect_usb_path(const char *usb_path) {
         bridge_registry_shutdown_registration(row.registration_id, "user_disconnect");
     }
     provision_kill_launcher_for_path(usb_path);
-    if (row.state == DS_PTY_ACTIVE || row.state == DS_BRIDGE_STARTING || row.state == DS_STALE ||
-        row.state == DS_AUTHORIZATION_PENDING) {
-        device_state_clear_registration(usb_path, DS_CANDIDATE, "");
-    }
+    device_state_clear_registration(usb_path, DS_CANDIDATE, "user_disconnect");
+    device_state_set_provision_state(usb_path, DS_CANDIDATE, "", "", 0);
 }
 
 static int launcher_configured(void) {
@@ -209,7 +214,10 @@ static int should_skip_provision(const device_row_t *row, const char *batch) {
         return 1;
     }
     if (row->launcher_pid > 0) {
-        return 1;
+        if (launcher_process_alive(row->launcher_pid)) {
+            return 1;
+        }
+        device_state_set_provision_state(row->usb_path, row->state, row->last_error, row->provision_batch, 0);
     }
     if (batch != NULL && batch[0] != '\0' && row->provision_batch[0] != '\0' &&
         strcmp(row->provision_batch, batch) == 0) {

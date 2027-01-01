@@ -205,6 +205,38 @@ static void test_provision_false_unchanged(void) {
     provision_shutdown();
 }
 
+static void test_reconnect_after_disconnect(void) {
+    setup_env();
+    load_fixture("usb_enumeration_cpx_application_v1.json");
+    const char *path = "/dev/bus/usb/001/002";
+    char logpath[4096];
+    snprintf(logpath, sizeof(logpath), "%s/i5t7.log", g_run_dir);
+    unlink(logpath);
+    setenv("MOCK_PROVISION_LOG", logpath, 1);
+    setenv("MOCK_PROVISION_SLEEP", "0", 1);
+    char out[4096];
+    dispatch_list_ports(1, path, "connect-a", out, sizeof(out));
+    provision_tick();
+    usleep(100000);
+    device_state_set_provision_state(path, DS_PTY_ACTIVE, "", "connect-a", 999999);
+    provision_disconnect_usb_path(path);
+    device_row_t row;
+    if (device_state_find_path(path, &row) != 0 || row.launcher_pid != 0 || row.state != DS_CANDIDATE) {
+        test_fail("i5_reconnect_disconnect", "candidate row not clean after disconnect");
+        provision_shutdown();
+        return;
+    }
+    dispatch_list_ports(1, path, "connect-b", out, sizeof(out));
+    provision_tick();
+    usleep(100000);
+    if (count_log_lines(logpath) == 2) {
+        test_pass("i5_reconnect_after_disconnect");
+    } else {
+        test_fail("i5_reconnect_after_disconnect", "expected second provision launch");
+    }
+    provision_shutdown();
+}
+
 static void test_targeted_dedupe(void) {
     setup_env();
     load_fixture("usb_enumeration_cpx_application_v1.json");
@@ -241,6 +273,7 @@ int main(int argc, char **argv) {
     test_unknown_path_error();
     test_invalid_path_error();
     test_targeted_dedupe();
+    test_reconnect_after_disconnect();
     test_targeted_only_one_of_two();
 
     if (g_failures != 0) {

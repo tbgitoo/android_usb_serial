@@ -157,7 +157,9 @@ public final class RuntimeUiCoordinator
     private int buildDepsInstallTotal;
     private @Nullable String pendingConnectUsbPath;
     private boolean connectProvisionObservedInFlight;
+    private long pendingConnectStartedMs;
     private int connectStatusPollCount;
+    private static final long CONNECT_STUCK_CANDIDATE_MS = 5000L;
     private @Nullable String pendingDisconnectUsbPath;
     private int disconnectStatusPollCount;
     private @Nullable Set<String> usbPathsAwaitingManagerRecord;
@@ -304,6 +306,7 @@ public final class RuntimeUiCoordinator
     private void clearPendingConnect() {
         pendingConnectUsbPath = null;
         connectProvisionObservedInFlight = false;
+        pendingConnectStartedMs = 0L;
         connectStatusPollCount = 0;
         mainHandler.removeCallbacks(connectStatusPoll);
     }
@@ -340,6 +343,13 @@ public final class RuntimeUiCoordinator
         if (connectProvisionObservedInFlight
                 && row != null
                 && "candidate".equals(row.state)) {
+            clearPendingConnect();
+            return;
+        }
+        if (!connectProvisionObservedInFlight
+                && pendingConnectStartedMs > 0
+                && now - pendingConnectStartedMs >= CONNECT_STUCK_CANDIDATE_MS
+                && ConnectSerialPolicy.mayInitiateConnect(row)) {
             clearPendingConnect();
         }
     }
@@ -407,6 +417,7 @@ public final class RuntimeUiCoordinator
         pendingRequestKind = RuntimeConstants.KIND_CONNECT_SERIAL;
         pendingConnectUsbPath = usbPath;
         connectProvisionObservedInFlight = false;
+        pendingConnectStartedMs = System.currentTimeMillis();
         connectStatusPollCount = 0;
         transportDispatchOk = RuntimeTransport.dispatchConnectSerial(appContext, rid, usbPath);
         if (!transportDispatchOk) {

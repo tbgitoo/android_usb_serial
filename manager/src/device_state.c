@@ -647,6 +647,9 @@ int device_state_clear_registration(const char *usb_path, device_ipc_state_t new
     if (last_error != NULL) {
         strncpy(r->last_error, last_error, sizeof(r->last_error) - 1);
     }
+    r->launcher_pid = 0;
+    r->provision_batch[0] = '\0';
+    r->provision_started_at = 0;
     format_iso8601(time(NULL), r->updated_at, sizeof(r->updated_at));
     g_generation++;
     return device_state_save(NULL);
