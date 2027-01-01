@@ -33,6 +33,7 @@ import com.tb.serialusbmanager.ui.ExternalAppLaunch;
 import com.tb.serialusbmanager.ui.ManagerStatusIndex;
 import com.tb.serialusbmanager.ui.AutomatedBackendSetupDialogs;
 import com.tb.serialusbmanager.ui.RuntimeControlPolicy;
+import com.tb.serialusbmanager.ui.ConnectSerialPolicy;
 import com.tb.serialusbmanager.ui.RuntimeUiCoordinator;
 import com.tb.serialusbmanager.ui.SerialStatusFormatter;
 import com.tb.serialusbmanager.usb.DeviceRecord;
@@ -70,10 +71,19 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
     private @Nullable AlertDialog termuxApiPkgProgressDialog;
     private boolean wasTermuxApiPkgInstallInFlight;
 
+    /** Registered in {@link #onResume()} only — attach/detach while foreground triggers §4.7 status. */
     private final BroadcastReceiver usbChangeReceiver =
             new BroadcastReceiver() {
                 @Override
                 public void onReceive(Context context, Intent intent) {
+                    if (intent == null || intent.getAction() == null) {
+                        return;
+                    }
+                    String action = intent.getAction();
+                    if (!UsbManager.ACTION_USB_DEVICE_ATTACHED.equals(action)
+                            && !UsbManager.ACTION_USB_DEVICE_DETACHED.equals(action)) {
+                        return;
+                    }
                     refreshEnumeration();
                     runtimeCoordinator.scheduleStatusOnForegroundUsbEvent();
                 }
@@ -490,6 +500,12 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
         ManagerStatusIndex mgr =
                 runtimeUiState != null ? runtimeUiState.manager : ManagerStatusIndex.empty();
         boolean mgrReachable = mgr.managerReachable;
+        boolean runtimeCtlReady =
+                runtimeUiState != null
+                        && runtimeUiState.probe.installationValid
+                        && TermuxRuntimePrerequisites.mayInvokeInstalledRuntimeCtl(this);
+        String pendingConnect =
+                runtimeUiState != null ? runtimeUiState.pendingConnectUsbPath : null;
         long now = System.currentTimeMillis();
 
         float density = getResources().getDisplayMetrics().density;
@@ -500,7 +516,17 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
         for (DeviceRecord device : enumeration.devices) {
             boolean apkPerm = hasApkPermission(usbManager, device.path);
             deviceListContainer.addView(
-                    buildDeviceSection(device, apkPerm, mgr, mgrReachable, now, padH, padV, sectionPad));
+                    buildDeviceSection(
+                            device,
+                            apkPerm,
+                            mgr,
+                            mgrReachable,
+                            runtimeCtlReady,
+                            pendingConnect,
+                            now,
+                            padH,
+                            padV,
+                            sectionPad));
         }
     }
 
@@ -518,6 +544,8 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
             boolean apkPermission,
             ManagerStatusIndex mgr,
             boolean mgrReachable,
+            boolean runtimeCtlReady,
+            @Nullable String pendingConnectUsbPath,
             long nowMs,
             int padH,
             int padV,
@@ -584,6 +612,9 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
 
         ManagerStatusIndex.DeviceRow row = mgr.rowForPath(device.path);
         String stateLabel = SerialStatusFormatter.managerStateLabel(mgrReachable, row);
+        if (ConnectSerialPolicy.showConnectedLabel(mgrReachable, row, nowMs)) {
+            stateLabel = getString(R.string.serial_connected_exportable);
+        }
         addBodyLine(block, getString(R.string.serial_manager_state, stateLabel), sectionPad);
         addBodyLine(
                 block,
@@ -619,6 +650,35 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
         }
         if (row != null && row.lastError != null && !row.lastError.isEmpty()) {
             addBodyLine(block, getString(R.string.serial_error, row.lastError), sectionPad);
+        }
+
+        if (ConnectSerialPolicy.showConnectingLabel(pendingConnectUsbPath, device.path)) {
+            TextView connecting = new TextView(this);
+            connecting.setPadding(0, sectionPad * 2, 0, 0);
+            connecting.setTextAppearance(
+                    com.google.android.material.R.style.TextAppearance_Material3_BodyMedium);
+            connecting.setText(R.string.serial_connecting);
+            block.addView(connecting);
+        } else if (ConnectSerialPolicy.showConnectButton(
+                runtimeCtlReady, mgrReachable, pendingConnectUsbPath, row)) {
+            MaterialButton connectBtn = new MaterialButton(this);
+            connectBtn.setPadding(0, sectionPad * 2, 0, 0);
+            connectBtn.setText(R.string.action_connect_serial);
+            final String path = device.path;
+            connectBtn.setOnClickListener(
+                    v -> {
+                        if (runtimeCoordinator == null) {
+                            return;
+                        }
+                        if (!runtimeCoordinator.requestConnectSerial(path)) {
+                            Toast.makeText(
+                                            MainActivity.this,
+                                            R.string.connect_duplicate,
+                                            Toast.LENGTH_SHORT)
+                                    .show();
+                        }
+                    });
+            block.addView(connectBtn);
         }
 
         View divider = new View(this);

@@ -399,9 +399,18 @@ int ipc_dispatch_client_request(const ipc_request_t *req, char *out_buf, size_t 
                                     "LIST_PORTS requires params.provision");
         }
         const char *batch = req->has_provision_batch ? req->provision_batch : NULL;
+        const char *target = NULL;
+        if (req->provision && req->has_usb_path && req->usb_path[0] != '\0') {
+            const char *err_code = NULL;
+            if (provision_precheck_target(req->usb_path, &err_code) != 0) {
+                return ipc_format_error(out_buf, out_buflen, IPC_VERSION, req->id, err_code,
+                                        err_code);
+            }
+            target = req->usb_path;
+        }
         if (req->provision) {
             stage1_refresh_kick();
-            provision_request_batch(batch);
+            provision_request_batch_target(batch, target);
             provision_tick();
         }
         device_snapshot_t snap;

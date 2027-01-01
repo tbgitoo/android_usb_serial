@@ -18,8 +18,13 @@ void provision_configure_paths(void);
 /**
  * Enqueue async provision for CDC-ACM candidates (LIST_PORTS provision=true).
  * Returns immediately; work in provision_tick().
+ * If target_usb_path is non-empty, only that path is considered (I5-G1).
  */
 void provision_request_batch(const char *provision_batch);
+void provision_request_batch_target(const char *provision_batch, const char *target_usb_path);
+
+/** 0 if LIST_PORTS provision:true may target usb_path; else sets *error_code (static literal). */
+int provision_precheck_target(const char *usb_path, const char **error_code);
 
 void provision_tick(void);
 

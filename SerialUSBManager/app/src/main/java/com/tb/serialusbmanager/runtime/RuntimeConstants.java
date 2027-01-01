@@ -24,6 +24,8 @@ public final class RuntimeConstants {
     public static final String KIND_TERMUX_BUILD_DEPS_STATUS = "termux_build_deps_status";
     /** Termux → APK: {@code test -x} canonical runtimectl + main py (no ctl execution). */
     public static final String KIND_RUNTIME_CTL_PRESENCE = "runtime_ctl_presence";
+    /** I5: ctl {@code connect_serial} acceptance (not PTY connected). */
+    public static final String KIND_CONNECT_SERIAL = "connect_serial";
 
     public static final String ACTION_REQUEST_MANAGER_STATUS =
             "com.tb.serialusbmanager.runtime.REQUEST_MANAGER_STATUS";

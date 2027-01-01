@@ -22,6 +22,8 @@ static int g_shutdown;
 static int g_batch_armed;
 static time_t g_batch_armed_at;
 static char g_current_batch[96];
+/** Non-empty: process_batch provisions at most this path (I5-G1). */
+static char g_target_usb_path[256];
 static int g_auth_timeout_sec = PROVISION_AUTH_TIMEOUT_SEC;
 static int g_bridge_timeout_sec = PROVISION_BRIDGE_STARTING_TIMEOUT_SEC;
 
@@ -50,6 +52,7 @@ void provision_init(const char *state_dir) {
     g_batch_armed = 0;
     g_batch_armed_at = 0;
     g_current_batch[0] = '\0';
+    g_target_usb_path[0] = '\0';
     g_launcher_override[0] = '\0';
     read_timeout_env();
     provision_configure_paths();
@@ -225,6 +228,32 @@ static int eligible_candidate(const device_row_t *row) {
     return 0;
 }
 
+int provision_precheck_target(const char *usb_path, const char **error_code) {
+    if (error_code != NULL) {
+        *error_code = NULL;
+    }
+    if (!valid_usb_path(usb_path)) {
+        if (error_code != NULL) {
+            *error_code = "invalid_usb_path";
+        }
+        return -1;
+    }
+    device_row_t row;
+    if (device_state_find_path(usb_path, &row) != 0) {
+        if (error_code != NULL) {
+            *error_code = "device_not_found";
+        }
+        return -1;
+    }
+    if (!eligible_candidate(&row)) {
+        if (error_code != NULL) {
+            *error_code = "device_not_eligible";
+        }
+        return -1;
+    }
+    return 0;
+}
+
 static void start_one_candidate(const char *usb_path, const char *batch) {
     device_row_t row;
     memset(&row, 0, sizeof(row));
@@ -260,22 +289,35 @@ static void start_one_candidate(const char *usb_path, const char *batch) {
     device_state_set_provision_state(usb_path, DS_BRIDGE_STARTING, "", batch, pid);
 }
 
+static void try_provision_row(const device_row_t *row, int *started, int *had_eligible) {
+    if (!eligible_candidate(row)) {
+        return;
+    }
+    *had_eligible = 1;
+    if (should_skip_provision(row, g_current_batch)) {
+        return;
+    }
+    start_one_candidate(row->usb_path, g_current_batch);
+    *started = 1;
+}
+
 static void process_batch(void) {
     device_snapshot_t snap;
     device_state_get_snapshot(&snap);
     int started = 0;
     int had_eligible = 0;
-    for (int i = 0; i < snap.count; i++) {
-        const device_row_t *row = &snap.rows[i];
-        if (!eligible_candidate(row)) {
-            continue;
+    if (g_target_usb_path[0] != '\0') {
+        for (int i = 0; i < snap.count; i++) {
+            if (strcmp(snap.rows[i].usb_path, g_target_usb_path) == 0) {
+                try_provision_row(&snap.rows[i], &started, &had_eligible);
+                break;
+            }
         }
-        had_eligible = 1;
-        if (should_skip_provision(row, g_current_batch)) {
-            continue;
+        g_target_usb_path[0] = '\0';
+    } else {
+        for (int i = 0; i < snap.count; i++) {
+            try_provision_row(&snap.rows[i], &started, &had_eligible);
         }
-        start_one_candidate(row->usb_path, g_current_batch);
-        started = 1;
     }
     /* Stay armed across stage1 refresh / unplug→replug until we launch or dedupe skips all eligible rows. */
     if (started || had_eligible) {
@@ -357,9 +399,13 @@ static void check_timeouts(void) {
     }
 }
 
-void provision_request_batch(const char *provision_batch) {
+void provision_request_batch_target(const char *provision_batch, const char *target_usb_path) {
     if (g_shutdown) {
         return;
+    }
+    g_target_usb_path[0] = '\0';
+    if (target_usb_path != NULL && target_usb_path[0] != '\0') {
+        strncpy(g_target_usb_path, target_usb_path, sizeof(g_target_usb_path) - 1);
     }
     if (provision_batch != NULL && provision_batch[0] != '\0') {
         strncpy(g_current_batch, provision_batch, sizeof(g_current_batch) - 1);
@@ -368,6 +414,10 @@ void provision_request_batch(const char *provision_batch) {
     }
     g_batch_armed = 1;
     g_batch_armed_at = time(NULL);
+}
+
+void provision_request_batch(const char *provision_batch) {
+    provision_request_batch_target(provision_batch, NULL);
 }
 
 void provision_tick(void) {

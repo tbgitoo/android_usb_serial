@@ -30,6 +30,7 @@ UUID_RE = re.compile(
     r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-"
     r"[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
 )
+USB_PATH_RE = re.compile(r"^/dev/bus/usb/[\d/]+$")
 LONG_OPS = frozenset({"install", "repair", "i2_simulate_long"})
 UNRESOLVED = frozenset({"pending", "running", "interrupted_or_unknown"})
 MAX_RESULT_CHARS = 240 * 1024
@@ -301,6 +302,42 @@ if op == "operation_record":
     body = {"op_record": doc}
     print(json.dumps({"ok": True, "request_id": request_id, "op": op, "result": body}))
     notify("operation_record", True, body)
+    sys.exit(0)
+
+if op == "connect_serial":
+    usb_path = op_arg3.strip() if op_arg3 else ""
+    if not usb_path or USB_PATH_RE.match(usb_path) is None:
+        fail_stderr("invalid_usb_path", "usb_path must be a /dev/bus/usb/ device path", 2)
+    begin_short(operation_id, "connect_serial")
+    batch = f"connect-{request_id[:8]}"
+    resp, ipc_err = ipc_call(
+        "LIST_PORTS",
+        {"provision": True, "usb_path": usb_path, "provision_batch": batch},
+    )
+    if ipc_err:
+        finish_short("connect_serial", False, error=ipc_err)
+        print(json.dumps({"ok": False, "request_id": request_id, "op": op, "error": ipc_err}))
+        notify("connect_serial", False, error=ipc_err)
+        sys.exit(8)
+    if not resp or not resp.get("ok"):
+        err_body = (resp or {}).get("error") or {
+            "code": "ipc_error",
+            "message": "manager rejected provision request",
+        }
+        finish_short("connect_serial", False, error=err_body)
+        print(json.dumps({"ok": False, "request_id": request_id, "op": op, "error": err_body}))
+        notify("connect_serial", False, error=err_body)
+        sys.exit(8)
+    body = {
+        "provision_request_accepted": True,
+        "usb_path": usb_path,
+        "provision_batch": batch,
+        "connected": False,
+        "runtimectl_version": ctl_version,
+    }
+    finish_short("connect_serial", True, result=body)
+    print(json.dumps({"ok": True, "request_id": request_id, "op": op, "result": body}))
+    notify("connect_serial", True, body)
     sys.exit(0)
 
 if op == "status":

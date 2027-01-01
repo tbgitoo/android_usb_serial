@@ -11,6 +11,7 @@ TEST_A6A := $(TARGET-DIR)/manager_a6a_test
 TEST_A6B := $(TARGET-DIR)/manager_a6b_test
 TEST_A6C := $(TARGET-DIR)/manager_a6c_test
 TEST_A7 := $(TARGET-DIR)/manager_a7_test
+TEST_A7I5 := $(TARGET-DIR)/manager_a7i5_test
 TEST_A8 := $(TARGET-DIR)/manager_a8_test
 TEST_G1R := $(TARGET-DIR)/manager_g1r_test
 MOCK_G1R_BRIDGE := $(TARGET-DIR)/mock_g1r_bridge
@@ -31,7 +32,7 @@ export ANDROID_USB_SERIAL_FIXTURE_DIR := $(REPO_FIXTURES)
 
 .PHONY: all clean test test-a6a test-a6b test-a6c test-a7 test-a8 test-g1r fixtures
 
-all: $(MANAGER) $(TEST_A6A) $(TEST_A6B) $(TEST_A6C) $(TEST_A7) $(TEST_A8) $(TEST_G1R) $(MOCK_G1R_BRIDGE)
+all: $(MANAGER) $(TEST_A6A) $(TEST_A6B) $(TEST_A6C) $(TEST_A7) $(TEST_A7I5) $(TEST_A8) $(TEST_G1R) $(MOCK_G1R_BRIDGE)
 
 $(TARGET-DIR) $(BUILD-DIR):
 	mkdir -p $@
@@ -99,6 +100,12 @@ $(BUILD-DIR)/a7_provision_test.o: tests/a7_provision_test.c | $(BUILD-DIR)
 $(TEST_A7): $(BUILD-DIR)/a7_provision_test.o $(TEST_COMMON_OBJ) $(RUNTIME_OBJS) $(IPC_OBJS) $(STAGE1_OBJS) | $(TARGET-DIR)
 	$(CC) -o $@ $(BUILD-DIR)/a7_provision_test.o $(TEST_COMMON_OBJ) $(RUNTIME_OBJS) $(IPC_OBJS) $(STAGE1_OBJS)
 
+$(BUILD-DIR)/a7i5_targeted_provision_test.o: tests/a7i5_targeted_provision_test.c | $(BUILD-DIR)
+	$(CC) $(CPPFLAGS) -c -o $@ tests/a7i5_targeted_provision_test.c
+
+$(TEST_A7I5): $(BUILD-DIR)/a7i5_targeted_provision_test.o $(TEST_COMMON_OBJ) $(RUNTIME_OBJS) $(IPC_OBJS) $(STAGE1_OBJS) | $(TARGET-DIR)
+	$(CC) -o $@ $(BUILD-DIR)/a7i5_targeted_provision_test.o $(TEST_COMMON_OBJ) $(RUNTIME_OBJS) $(IPC_OBJS) $(STAGE1_OBJS)
+
 $(BUILD-DIR)/a8_bridge_test.o: tests/a8_bridge_test.c | $(BUILD-DIR)
 	$(CC) $(CPPFLAGS) -c -o $@ tests/a8_bridge_test.c
 
@@ -117,12 +124,13 @@ $(BUILD-DIR)/g1r_lifecycle_test.o: tests/g1r_lifecycle_test.c | $(BUILD-DIR)
 $(TEST_G1R): $(BUILD-DIR)/g1r_lifecycle_test.o $(TEST_COMMON_OBJ) $(RUNTIME_OBJS) $(IPC_OBJS) $(STAGE1_OBJS) | $(TARGET-DIR)
 	$(CC) -o $@ $(BUILD-DIR)/g1r_lifecycle_test.o $(TEST_COMMON_OBJ) $(RUNTIME_OBJS) $(IPC_OBJS) $(STAGE1_OBJS)
 
-test: $(TEST_A6A) $(TEST_A6B) $(TEST_A6C) $(TEST_A7) $(TEST_A8) $(TEST_G1R) $(MOCK_G1R_BRIDGE)
+test: $(TEST_A6A) $(TEST_A6B) $(TEST_A6C) $(TEST_A7) $(TEST_A7I5) $(TEST_A8) $(TEST_G1R) $(MOCK_G1R_BRIDGE)
 	chmod +x tests/mock_serialusb_empty.sh tests/mock_serialusb_cpx.sh tests/mock_provision_launcher.sh 2>/dev/null || true
 	./$(TEST_A6A)
 	./$(TEST_A6B)
 	./$(TEST_A6C)
 	./$(TEST_A7)
+	./$(TEST_A7I5)
 	./$(TEST_A8)
 	./$(TEST_G1R)
 

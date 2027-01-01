@@ -58,6 +58,11 @@
     <string name="serial_updated">Updated: %1$s%2$s</string>
     <string name="serial_stale_badge"> [Stale]</string>
     <string name="serial_error">Error: %1$s</string>
+    <string name="action_connect_serial">Connect as Serial Port</string>
+    <string name="serial_connecting">Connecting…</string>
+    <string name="serial_connected_exportable">Connected (exportable PTY)</string>
+    <string name="connect_dispatch_failed">Could not start Connect (Termux unavailable).</string>
+    <string name="connect_duplicate">Connect already in progress.</string>
     <string name="permission_granted">granted</string>
     <string name="permission_not_granted">not granted</string>
 

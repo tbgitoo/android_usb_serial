@@ -57,6 +57,7 @@ public final class RuntimeTransport {
     static boolean isAllowedOp(String op) {
         return "status".equals(op)
                 || "operation_record".equals(op)
+                || "connect_serial".equals(op)
                 || "probe".equals(op)
                 || "verify".equals(op)
                 || "install".equals(op)
@@ -65,6 +66,14 @@ public final class RuntimeTransport {
                 || "version".equals(op)
                 || "i2_simulate_long".equals(op)
                 || "i2_simulate_complete".equals(op);
+    }
+
+    /** I5: targeted LIST_PORTS provision via ctl ({@code usb_path} as operation arg). */
+    public static boolean dispatchConnectSerial(Context context, String requestId, String usbPath) {
+        if (usbPath == null || usbPath.isEmpty()) {
+            return false;
+        }
+        return dispatchCtl(context, requestId, "connect_serial", usbPath, true);
     }
 
     public static boolean dispatchLongCtl(Context context, String requestId, String op) {

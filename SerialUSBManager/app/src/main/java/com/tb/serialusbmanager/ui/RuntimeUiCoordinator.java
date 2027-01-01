@@ -55,6 +55,8 @@ public final class RuntimeUiCoordinator
     private static final long LONG_OP_POLL_MS = 4_000L;
     /** Coalesce burst attach/detach events into one ctl {@code status} (§4.7). */
     private static final long USB_STATUS_DEBOUNCE_MS = 400L;
+    private static final long CONNECT_STATUS_POLL_MS = 1500L;
+    private static final int CONNECT_STATUS_POLL_MAX = 200;
 
     public interface Host {
         void onRuntimeUiUpdate(RuntimeUiState state);
@@ -77,6 +79,8 @@ public final class RuntimeUiCoordinator
         public final boolean termuxBuildDepsInstallInFlight;
         public final boolean automatedBackendSetupInProgress;
         public final boolean updateAvailable;
+        /** usb_path with user-initiated connect in progress (I5). */
+        public final @Nullable String pendingConnectUsbPath;
 
         RuntimeUiState(
                 RuntimeProbeModel probe,
@@ -90,7 +94,8 @@ public final class RuntimeUiCoordinator
                 boolean nativeUsbInstallInProgress,
                 boolean termuxBuildDepsInstallInFlight,
                 boolean automatedBackendSetupInProgress,
-                boolean updateAvailable) {
+                boolean updateAvailable,
+                @Nullable String pendingConnectUsbPath) {
             this.probe = probe;
             this.manager = manager;
             this.installUi = installUi;
@@ -103,6 +108,7 @@ public final class RuntimeUiCoordinator
             this.termuxBuildDepsInstallInFlight = termuxBuildDepsInstallInFlight;
             this.automatedBackendSetupInProgress = automatedBackendSetupInProgress;
             this.updateAvailable = updateAvailable;
+            this.pendingConnectUsbPath = pendingConnectUsbPath;
         }
     }
 
@@ -135,6 +141,27 @@ public final class RuntimeUiCoordinator
     private boolean automatedSetupIncludeNative;
     private final ArrayList<String> buildDepsPendingPkgs = new ArrayList<>();
     private int buildDepsInstallTotal;
+    private @Nullable String pendingConnectUsbPath;
+    private int connectStatusPollCount;
+    private final Runnable connectStatusPoll =
+            new Runnable() {
+                @Override
+                public void run() {
+                    if (!ownsForegroundUi() || pendingConnectUsbPath == null) {
+                        return;
+                    }
+                    connectStatusPollCount++;
+                    if (connectStatusPollCount > CONNECT_STATUS_POLL_MAX) {
+                        clearPendingConnect();
+                        publish();
+                        return;
+                    }
+                    requestStatus();
+                    if (ownsForegroundUi() && pendingConnectUsbPath != null) {
+                        mainHandler.postDelayed(this, CONNECT_STATUS_POLL_MS);
+                    }
+                }
+            };
     private final Runnable longOpPoll =
             new Runnable() {
                 @Override
@@ -206,6 +233,76 @@ public final class RuntimeUiCoordinator
         mainHandler.removeCallbacks(longOpPoll);
         mainHandler.removeCallbacks(bootstrapTimeoutWatch);
         mainHandler.removeCallbacks(usbStatusDebounce);
+        mainHandler.removeCallbacks(connectStatusPoll);
+    }
+
+    private void clearPendingConnect() {
+        pendingConnectUsbPath = null;
+        connectStatusPollCount = 0;
+        mainHandler.removeCallbacks(connectStatusPoll);
+    }
+
+    private void evaluateConnectProgress() {
+        if (pendingConnectUsbPath == null) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        ManagerStatusIndex.DeviceRow row = managerIndex.rowForPath(pendingConnectUsbPath);
+        if (ConnectSerialPolicy.isExportablePtyConnected(
+                managerIndex.managerReachable, row, now)) {
+            clearPendingConnect();
+            return;
+        }
+        if (ConnectSerialPolicy.isConnectPollTerminal(row)) {
+            clearPendingConnect();
+        }
+    }
+
+    private void scheduleConnectStatusPoll() {
+        if (pendingConnectUsbPath == null || !ownsForegroundUi()) {
+            return;
+        }
+        mainHandler.removeCallbacks(connectStatusPoll);
+        mainHandler.postDelayed(connectStatusPoll, CONNECT_STATUS_POLL_MS);
+    }
+
+    /**
+     * I5: user-initiated targeted provision for one {@code candidate} {@code usb_path}.
+     *
+     * @return false if dispatch rejected (duplicate, policy, or transport).
+     */
+    public boolean requestConnectSerial(String usbPath) {
+        if (usbPath == null || !usbPath.startsWith("/dev/bus/usb/")) {
+            return false;
+        }
+        if (pendingConnectUsbPath != null) {
+            return false;
+        }
+        if (!TermuxRuntimePrerequisites.mayInvokeInstalledRuntimeCtl(appContext)) {
+            transportMessage = appContext.getString(R.string.runtime_ctl_missing_on_device);
+            publish();
+            return false;
+        }
+        ManagerStatusIndex.DeviceRow row = managerIndex.rowForPath(usbPath);
+        if (row == null || !"candidate".equals(row.state) || !managerIndex.managerReachable) {
+            return false;
+        }
+        String rid = UUID.randomUUID().toString();
+        pendingRequestKind = RuntimeConstants.KIND_CONNECT_SERIAL;
+        pendingConnectUsbPath = usbPath;
+        connectStatusPollCount = 0;
+        transportDispatchOk = RuntimeTransport.dispatchConnectSerial(appContext, rid, usbPath);
+        if (!transportDispatchOk) {
+            clearPendingConnect();
+            transportMessage = appContext.getString(R.string.connect_dispatch_failed);
+            publish();
+            return false;
+        }
+        transportMessage = "";
+        mainHandler.removeCallbacks(transportPoll);
+        mainHandler.post(transportPoll);
+        publish();
+        return true;
     }
 
     public void onResume() {
@@ -214,6 +311,10 @@ public final class RuntimeUiCoordinator
         UsbMetadataTransportGate.setForegroundActive(true);
         UsbMetadataTransportGate.setNativeInstallSessionActive(nativeInstallUiActive());
         RuntimeUiNotifier.setListener(this);
+        if (pendingConnectUsbPath != null && TermuxRuntimePrerequisites.mayDispatchRuntimeCtl(appContext)) {
+            requestStatus();
+            scheduleConnectStatusPoll();
+        }
         I1BootstrapNotifier.setListener(this);
         TransportCheckRetry.setListener(this);
         TermuxApiPkgInstallRequest.setListener(this);
@@ -698,15 +799,23 @@ public final class RuntimeUiCoordinator
         mainHandler.postDelayed(usbStatusDebounce, USB_STATUS_DEBOUNCE_MS);
     }
 
+    /** Same ctl refresh policy as {@link #refreshAll()} without operation-record query. */
     private void dispatchManagerStatusIfRuntimeReady() {
         if (!ownsForegroundUi()) {
             return;
         }
-        if (!TermuxRuntimePrerequisites.mayDispatchRuntimeCtl(appContext)
-                || !RuntimeCtlPresenceGate.isPresent()) {
+        if (!TermuxRuntimePrerequisites.mayDispatchRuntimeCtl(appContext)) {
+            return;
+        }
+        if (!RuntimeCtlPresenceGate.isPresent()) {
+            if (RuntimeCtlPresenceGate.isAbsent()) {
+                return;
+            }
+            requestRuntimeCtlPresenceProbeAuto();
             return;
         }
         if (!probeAnswered || !probeModel.installationValid) {
+            requestProbe();
             return;
         }
         requestStatus();
@@ -1212,12 +1321,24 @@ public final class RuntimeUiCoordinator
             transportGateCtlInFlight = false;
         }
         try {
-            if (RuntimeConstants.KIND_MANAGER_STATUS.equals(snapshot.kind) && snapshot.ok
+            if (RuntimeConstants.KIND_CONNECT_SERIAL.equals(snapshot.kind)) {
+                if (snapshot.ok) {
+                    transportMessage = "";
+                    scheduleConnectStatusPoll();
+                    requestStatus();
+                } else {
+                    clearPendingConnect();
+                    if (snapshot.errorCode != null) {
+                        transportMessage = snapshot.errorCode;
+                    }
+                }
+            } else if (RuntimeConstants.KIND_MANAGER_STATUS.equals(snapshot.kind) && snapshot.ok
                     && snapshot.resultJson != null) {
                 JSONObject result = new JSONObject(snapshot.resultJson);
                 managerIndex = ManagerStatusIndex.parseStatusResult(result);
                 lastStatusWallMs = System.currentTimeMillis();
                 transportMessage = "";
+                evaluateConnectProgress();
             } else if (RuntimeConstants.KIND_RUNTIME_RESULT.equals(snapshot.kind)
                     && snapshot.resultJson != null) {
                 JSONObject result = new JSONObject(snapshot.resultJson);
@@ -1543,7 +1664,8 @@ public final class RuntimeUiCoordinator
                         nativeInstallUiActive(),
                         TermuxBuildDepsGate.isInstallInFlight(),
                         automatedSetupActive,
-                        updateAvailable);
+                        updateAvailable,
+                        pendingConnectUsbPath);
         mainHandler.post(() -> host.onRuntimeUiUpdate(state));
     }
 
