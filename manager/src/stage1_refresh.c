@@ -24,6 +24,8 @@ static time_t g_last_refresh_start;
 static char g_accum[USB_ENUM_MAX_JSON + 4];
 static size_t g_accum_len;
 static int g_refresh_interval_sec = STAGE1_REFRESH_INTERVAL_SEC_DEFAULT;
+static time_t g_last_drain_done;
+#define STAGE1_DRAIN_MIN_INTERVAL_SEC 2
 
 static void read_refresh_interval_env(void) {
     const char *e = getenv("ANDROID_USB_SERIAL_STAGE1_REFRESH_INTERVAL_SEC");
@@ -228,13 +230,23 @@ void stage1_refresh_drain_before_snapshot(void) {
     if (getenv("ANDROID_USB_SERIAL_DISABLE_REFRESH") != NULL) {
         return;
     }
+    time_t now = time(NULL);
+    int quick_only =
+        g_last_drain_done > 0 && (now - g_last_drain_done) < STAGE1_DRAIN_MIN_INTERVAL_SEC;
     stage1_refresh_kick();
-    for (int i = 0; i < STAGE1_EXEC_TIMEOUT_SEC * 200; i++) {
+    int max_iter = quick_only ? 40 : STAGE1_EXEC_TIMEOUT_SEC * 200;
+    for (int i = 0; i < max_iter; i++) {
         poll_child();
         if (g_child_pid <= 0) {
+            if (!quick_only) {
+                g_last_drain_done = time(NULL);
+            }
             return;
         }
         usleep(5000);
+    }
+    if (!quick_only) {
+        g_last_drain_done = time(NULL);
     }
 }
 

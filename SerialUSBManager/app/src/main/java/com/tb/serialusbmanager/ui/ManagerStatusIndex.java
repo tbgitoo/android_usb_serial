@@ -141,4 +141,19 @@ public final class ManagerStatusIndex {
     public DeviceRow rowForPath(String apkPath) {
         return byPath.get(apkPath);
     }
+
+    /** Drop cached rows for devices no longer in the APK USB enumeration (unplug). */
+    public ManagerStatusIndex retainOnlyUsbPaths(java.util.Set<String> usbPaths) {
+        if (usbPaths == null || usbPaths.isEmpty()) {
+            return new ManagerStatusIndex(managerReachable, 0, 0, new HashMap<>());
+        }
+        Map<String, DeviceRow> kept = new HashMap<>();
+        for (String path : usbPaths) {
+            DeviceRow row = byPath.get(path);
+            if (row != null) {
+                kept.put(path, row);
+            }
+        }
+        return new ManagerStatusIndex(managerReachable, summaryActive, summaryPending, kept);
+    }
 }

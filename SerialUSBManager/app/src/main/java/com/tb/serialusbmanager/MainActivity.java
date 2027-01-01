@@ -664,9 +664,11 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
         } else {
             if (ConnectSerialPolicy.showConnectButton(
                     connectSerialUiEnabled,
+                    mgrReachable,
                     pendingConnectUsbPath,
                     pendingDisconnectUsbPath,
-                    row)) {
+                    row,
+                    nowMs)) {
                 MaterialButton connectBtn = new MaterialButton(this);
                 connectBtn.setText(R.string.action_connect_serial_short);
                 connectBtn.setOnClickListener(

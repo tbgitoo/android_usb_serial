@@ -58,14 +58,8 @@ public final class RuntimeUiCoordinator
     private static final long TRANSPORT_POLL_MS = 400L;
     private static final long BOOTSTRAP_TIMEOUT_MS = 90_000L;
     private static final long LONG_OP_POLL_MS = 4_000L;
-    /** Coalesce burst attach/detach events into one ctl {@code status} (§4.7). */
-    private static final long USB_STATUS_DEBOUNCE_MS = 80L;
-    /** After USB topology change, poll until manager Stage-1 lists each {@code usb_path}. */
-    private static final long USB_INGEST_STATUS_POLL_MS = 300L;
-    private static final int USB_INGEST_STATUS_POLL_MAX = 20;
-    /** ATTACHED/DETACHED even when UsbManager path set is unchanged (I5-8). */
-    private static final long USB_HOST_STATUS_BURST_MS = 250L;
-    private static final int USB_HOST_STATUS_BURST_MAX = 12;
+    /** Coalesce attach/detach into one ctl {@code status} (§4.7 / I5-8). */
+    private static final long USB_STATUS_DEBOUNCE_MS = 400L;
     private static final long CONNECT_STATUS_POLL_MS = 600L;
     private static final int CONNECT_STATUS_POLL_MAX = 200;
     private static final long DISCONNECT_STATUS_POLL_MS = 400L;
@@ -174,9 +168,6 @@ public final class RuntimeUiCoordinator
     private static final long CONNECT_STUCK_CANDIDATE_MS = 5000L;
     private @Nullable String pendingDisconnectUsbPath;
     private int disconnectStatusPollCount;
-    private @Nullable Set<String> usbPathsAwaitingManagerRecord;
-    private int usbIngestPollCount;
-    private int usbHostStatusBurstRemaining;
     /** True until Termux acks {@code connect_serial} LIST_PORTS (avoid parallel {@code status} drain). */
     private boolean connectSerialAwaitingAck;
     /** Termux USB grant may survive user Disconnect until physical unplug (APK hint only). */
@@ -259,48 +250,6 @@ public final class RuntimeUiCoordinator
                     dispatchManagerStatusIfRuntimeReady();
                 }
             };
-    private final Runnable usbIngestStatusPoll =
-            new Runnable() {
-                @Override
-                public void run() {
-                    if (!ownsForegroundUi() || usbPathsAwaitingManagerRecord == null) {
-                        return;
-                    }
-                    usbIngestPollCount++;
-                    if (usbIngestPollCount > USB_INGEST_STATUS_POLL_MAX) {
-                        usbPathsAwaitingManagerRecord = null;
-                        return;
-                    }
-                    if (pathsHaveManagerRecords(usbPathsAwaitingManagerRecord)) {
-                        usbPathsAwaitingManagerRecord = null;
-                        publish();
-                        return;
-                    }
-                    dispatchManagerStatusIfRuntimeReady();
-                    if (usbPathsAwaitingManagerRecord != null && ownsForegroundUi()) {
-                        mainHandler.postDelayed(this, USB_INGEST_STATUS_POLL_MS);
-                    }
-                }
-            };
-    private final Runnable usbHostStatusBurstPoll =
-            new Runnable() {
-                @Override
-                public void run() {
-                    if (!ownsForegroundUi() || usbHostStatusBurstRemaining <= 0) {
-                        return;
-                    }
-                    if (connectSerialAwaitingAck
-                            || pendingConnectUsbPath != null
-                            || pendingDisconnectUsbPath != null) {
-                        return;
-                    }
-                    dispatchManagerStatusIfRuntimeReady();
-                    usbHostStatusBurstRemaining--;
-                    if (usbHostStatusBurstRemaining > 0 && ownsForegroundUi()) {
-                        mainHandler.postDelayed(this, USB_HOST_STATUS_BURST_MS);
-                    }
-                }
-            };
     private final Runnable transportPoll =
             new Runnable() {
                 @Override
@@ -334,12 +283,8 @@ public final class RuntimeUiCoordinator
         mainHandler.removeCallbacks(longOpPoll);
         mainHandler.removeCallbacks(bootstrapTimeoutWatch);
         mainHandler.removeCallbacks(usbStatusDebounce);
-        mainHandler.removeCallbacks(usbIngestStatusPoll);
         mainHandler.removeCallbacks(connectStatusPoll);
         mainHandler.removeCallbacks(disconnectStatusPoll);
-        mainHandler.removeCallbacks(usbHostStatusBurstPoll);
-        usbPathsAwaitingManagerRecord = null;
-        usbIngestPollCount = 0;
     }
 
     private void clearPendingConnect() {
@@ -1054,8 +999,8 @@ public final class RuntimeUiCoordinator
     }
 
     /**
-     * USB ATTACHED/DETACHED broadcast (path set may be unchanged when enumeration lags or bus path
-     * is reused on replug). Always kick ctl {@code status} + short burst polls (I5-8).
+     * USB ATTACHED/DETACHED when enumeration path set may be unchanged (I5-8 replug). Single
+     * debounced {@code status} — no burst polling (contended with connect / killed manager).
      */
     public void onUsbHostBroadcast(@Nullable String action) {
         if (!ownsForegroundUi()) {
@@ -1066,17 +1011,10 @@ public final class RuntimeUiCoordinator
                 || pendingDisconnectUsbPath != null) {
             return;
         }
-        mainHandler.removeCallbacks(usbHostStatusBurstPoll);
-        usbHostStatusBurstRemaining = USB_HOST_STATUS_BURST_MAX;
-        dispatchManagerStatusIfRuntimeReady();
-        mainHandler.postDelayed(usbHostStatusBurstPoll, USB_HOST_STATUS_BURST_MS);
         scheduleStatusOnForegroundUsbEvent();
     }
 
-    /**
-     * USB enumeration changed while foreground: ctl {@code status} (kicks manager Stage-1 via
-     * GET_STATUS) and poll until each path has a manager device row.
-     */
+    /** USB enumeration changed: prune stale manager rows, then one debounced {@code status}. */
     public void onUsbEnumerationPathsChanged(Set<String> usbPaths) {
         if (!ownsForegroundUi()) {
             return;
@@ -1084,50 +1022,22 @@ public final class RuntimeUiCoordinator
         if (usbPaths == null || usbPaths.isEmpty()) {
             clearPendingConnect();
             clearPendingDisconnect();
-            usbPathsAwaitingManagerRecord = null;
-            usbIngestPollCount = 0;
             termuxAuthLikelyUntilUnplug.clear();
-            mainHandler.removeCallbacks(usbIngestStatusPoll);
+            managerIndex = managerIndex.retainOnlyUsbPaths(Collections.emptySet());
+            publish();
             scheduleStatusOnForegroundUsbEvent();
             return;
         }
         termuxAuthLikelyUntilUnplug.retainAll(usbPaths);
+        managerIndex = managerIndex.retainOnlyUsbPaths(usbPaths);
         if (pendingConnectUsbPath != null && !usbPaths.contains(pendingConnectUsbPath)) {
             clearPendingConnect();
         }
         if (pendingDisconnectUsbPath != null && !usbPaths.contains(pendingDisconnectUsbPath)) {
             clearPendingDisconnect();
         }
-        usbPathsAwaitingManagerRecord = new HashSet<>(usbPaths);
-        usbIngestPollCount = 0;
-        mainHandler.removeCallbacks(usbIngestStatusPoll);
+        publish();
         scheduleStatusOnForegroundUsbEvent();
-        dispatchManagerStatusIfRuntimeReady();
-        mainHandler.postDelayed(usbIngestStatusPoll, USB_INGEST_STATUS_POLL_MS);
-    }
-
-    private boolean pathsHaveManagerRecords(Set<String> usbPaths) {
-        if (!managerIndex.managerReachable) {
-            return false;
-        }
-        for (String path : usbPaths) {
-            ManagerStatusIndex.DeviceRow row = managerIndex.rowForPath(path);
-            if (row == null || row.state.isEmpty()) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private void evaluateUsbIngestProgress() {
-        if (usbPathsAwaitingManagerRecord == null) {
-            return;
-        }
-        if (pathsHaveManagerRecords(usbPathsAwaitingManagerRecord)) {
-            usbPathsAwaitingManagerRecord = null;
-            usbIngestPollCount = 0;
-            mainHandler.removeCallbacks(usbIngestStatusPoll);
-        }
     }
 
     /** Same ctl refresh policy as {@link #refreshAll()} without operation-record query. */
@@ -1691,7 +1601,6 @@ public final class RuntimeUiCoordinator
                 updateTermuxAuthRetentionHints();
                 evaluateConnectProgress();
                 evaluateDisconnectProgress();
-                evaluateUsbIngestProgress();
             } else if (RuntimeConstants.KIND_RUNTIME_RESULT.equals(snapshot.kind)
                     && snapshot.resultJson != null) {
                 JSONObject result = new JSONObject(snapshot.resultJson);

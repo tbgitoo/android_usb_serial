@@ -132,6 +132,9 @@ public final class ConnectSerialPolicy {
         if (row == null) {
             return false;
         }
+        if ("pty_active".equals(row.state) && !hasActivePtySession(row)) {
+            return false;
+        }
         switch (row.state) {
             case "pty_active":
             case "bridge_starting":
@@ -144,9 +147,11 @@ public final class ConnectSerialPolicy {
 
     public static boolean showConnectButton(
             boolean connectSerialUiEnabled,
+            boolean managerReachable,
             @Nullable String pendingConnectUsbPath,
             @Nullable String pendingDisconnectUsbPath,
-            @Nullable ManagerStatusIndex.DeviceRow row) {
+            @Nullable ManagerStatusIndex.DeviceRow row,
+            long nowMs) {
         if (!connectSerialUiEnabled) {
             return false;
         }
@@ -154,6 +159,18 @@ public final class ConnectSerialPolicy {
             return false;
         }
         if (pendingConnectUsbPath != null && !pendingConnectUsbPath.isEmpty()) {
+            return false;
+        }
+        if (row == null) {
+            return managerReachable;
+        }
+        if ("pty_active".equals(row.state)) {
+            boolean live =
+                    isExportablePtyConnected(managerReachable, row, nowMs)
+                            || hasActivePtySession(row);
+            if (!live) {
+                return true;
+            }
             return false;
         }
         return mayInitiateConnect(row);

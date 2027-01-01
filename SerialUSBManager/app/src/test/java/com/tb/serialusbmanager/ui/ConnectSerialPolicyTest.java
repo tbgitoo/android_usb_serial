@@ -71,8 +71,9 @@ public class ConnectSerialPolicyTest {
                 new ManagerStatusIndex.DeviceRow(
                         "/p", "pty_active", "/dev/pts/2", "r", "", "", null);
         assertTrue(ConnectSerialPolicy.showDisconnectButton(true, null, null, active));
+        long now = System.currentTimeMillis();
         assertFalse(
-                ConnectSerialPolicy.showConnectButton(true, null, null, active));
+                ConnectSerialPolicy.showConnectButton(true, true, null, null, active, now));
         assertTrue(ConnectSerialPolicy.hasActivePtySession(active));
     }
 
@@ -81,20 +82,21 @@ public class ConnectSerialPolicyTest {
         ManagerStatusIndex.DeviceRow candidate =
                 new ManagerStatusIndex.DeviceRow(
                         "/p", "candidate", "", "", "", "", null);
-        assertTrue(ConnectSerialPolicy.showConnectButton(true, null, null, candidate));
-        assertFalse(ConnectSerialPolicy.showConnectButton(false, null, null, candidate));
-        assertFalse(ConnectSerialPolicy.showConnectButton(true, "/other", null, candidate));
+        long now = System.currentTimeMillis();
+        assertTrue(ConnectSerialPolicy.showConnectButton(true, true, null, null, candidate, now));
+        assertFalse(ConnectSerialPolicy.showConnectButton(false, true, null, null, candidate, now));
+        assertFalse(ConnectSerialPolicy.showConnectButton(true, true, "/other", null, candidate, now));
 
         ManagerStatusIndex.DeviceRow denied =
                 new ManagerStatusIndex.DeviceRow(
                         "/p", "authorization_denied", "", "", "", "authorization_timeout", null);
         assertTrue(ConnectSerialPolicy.mayInitiateConnect(denied));
-        assertTrue(ConnectSerialPolicy.showConnectButton(true, null, null, denied));
+        assertTrue(ConnectSerialPolicy.showConnectButton(true, true, null, null, denied, now));
 
         ManagerStatusIndex.DeviceRow failed =
                 new ManagerStatusIndex.DeviceRow(
                         "/p", "failed", "", "", "", "launcher_exit_1", null);
-        assertTrue(ConnectSerialPolicy.showConnectButton(true, null, null, failed));
+        assertTrue(ConnectSerialPolicy.showConnectButton(true, true, null, null, failed, now));
         assertTrue(ConnectSerialPolicy.isConnectPollTerminal(failed));
     }
 
