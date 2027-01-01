@@ -48,7 +48,8 @@ public final class RuntimeTermuxResponseEnvelope {
         return RuntimeConstants.KIND_MANAGER_STATUS.equals(kind)
                 || RuntimeConstants.KIND_RUNTIME_RESULT.equals(kind)
                 || RuntimeConstants.KIND_OPERATION_RECORD.equals(kind)
-                || RuntimeConstants.KIND_TRANSPORT_PING.equals(kind);
+                || RuntimeConstants.KIND_TRANSPORT_PING.equals(kind)
+                || RuntimeConstants.KIND_TERMUX_API_PKG_STATUS.equals(kind);
     }
 
     public static final class Parsed {

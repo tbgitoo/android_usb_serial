@@ -22,13 +22,17 @@ public final class RuntimePendingRequests {
     }
 
     public static void registerShortOp(String requestId) {
+        registerOp(requestId, RuntimeConstants.SHORT_OP_TIMEOUT_MS);
+    }
+
+    public static void registerOp(String requestId, long timeoutMs) {
         if (requestId == null) {
             return;
         }
         long now = System.currentTimeMillis();
         PENDING.put(
                 requestId.toLowerCase(Locale.US),
-                new Entry(now, now + RuntimeConstants.SHORT_OP_TIMEOUT_MS));
+                new Entry(now, now + timeoutMs));
     }
 
     public static boolean matchesPending(String requestId) {

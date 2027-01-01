@@ -63,6 +63,8 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
     private boolean usbReceiverRegistered;
     private @Nullable RuntimeUiCoordinator runtimeCoordinator;
     private @Nullable RuntimeUiCoordinator.RuntimeUiState runtimeUiState;
+    private @Nullable AlertDialog termuxApiPkgInstallProgressDialog;
+    private boolean wasTermuxApiPkgInstallInFlight;
 
     private final BroadcastReceiver usbChangeReceiver =
             new BroadcastReceiver() {
@@ -152,6 +154,7 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
     public void onRuntimeUiUpdate(RuntimeUiCoordinator.RuntimeUiState state) {
         runtimeUiState = state;
         bindRuntimePanel(state);
+        updateTermuxApiPkgInstallUi(state);
         refreshEnumeration();
     }
 
@@ -170,6 +173,44 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
                 .setPositiveButton(R.string.first_launch_install, (d, w) -> confirmInstall())
                 .setNegativeButton(R.string.first_launch_later, (d, w) -> runtimeCoordinator.markSetupDeferred())
                 .show();
+    }
+
+    private void updateTermuxApiPkgInstallUi(RuntimeUiCoordinator.RuntimeUiState state) {
+        boolean inFlight = state.termuxApiPkgInstallInFlight;
+        if (inFlight) {
+            String message =
+                    state.provisionSummary.isEmpty()
+                            ? getString(R.string.backend_setup_pkg_install_progress_message)
+                            : state.provisionSummary;
+            if (termuxApiPkgInstallProgressDialog == null
+                    || !termuxApiPkgInstallProgressDialog.isShowing()) {
+                termuxApiPkgInstallProgressDialog =
+                        new AlertDialog.Builder(this)
+                                .setTitle(R.string.backend_setup_pkg_install_progress_title)
+                                .setMessage(message)
+                                .setCancelable(false)
+                                .create();
+                termuxApiPkgInstallProgressDialog.show();
+            } else {
+                termuxApiPkgInstallProgressDialog.setMessage(message);
+            }
+        } else if (termuxApiPkgInstallProgressDialog != null
+                && termuxApiPkgInstallProgressDialog.isShowing()) {
+            termuxApiPkgInstallProgressDialog.dismiss();
+            termuxApiPkgInstallProgressDialog = null;
+        }
+        if (wasTermuxApiPkgInstallInFlight && !inFlight) {
+            if (TermuxRuntimePrerequisites.backendSetupComplete(this)) {
+                Toast.makeText(
+                                this,
+                                R.string.backend_setup_pkg_install_succeeded,
+                                Toast.LENGTH_LONG)
+                        .show();
+            } else if (state.transportMessage != null && !state.transportMessage.isEmpty()) {
+                Toast.makeText(this, state.transportMessage, Toast.LENGTH_LONG).show();
+            }
+        }
+        wasTermuxApiPkgInstallInFlight = inFlight;
     }
 
     private void bindRuntimePanel(RuntimeUiCoordinator.RuntimeUiState state) {

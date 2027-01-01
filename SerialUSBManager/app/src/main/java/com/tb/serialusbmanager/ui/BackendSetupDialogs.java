@@ -66,6 +66,21 @@ public final class BackendSetupDialogs {
                 actionRes = R.string.backend_setup_install_termux_api_fdroid;
                 action = () -> openTermuxApiInFdroidApp(context);
                 break;
+            case TERMUX_API_PKG_CHECKING:
+                actionRes = R.string.backend_setup_retry_termux_api_pkg_check;
+                action = () -> TermuxApiPkgInstallRequest.notifyProbeRetryRequested();
+                break;
+            case TERMUX_API_PKG_NOT_INSTALLED:
+                actionRes = R.string.backend_setup_install_termux_api_pkg;
+                action = () -> confirmTermuxApiPackageInstall(context);
+                break;
+            case TERMUX_API_PKG_INSTALLING:
+                Toast.makeText(
+                                context,
+                                R.string.backend_setup_pkg_install_in_progress,
+                                Toast.LENGTH_SHORT)
+                        .show();
+                return;
             case NONE:
             default:
                 return;
@@ -92,6 +107,12 @@ public final class BackendSetupDialogs {
                 return R.string.backend_setup_step_transport_checking;
             case TERMUX_API_NOT_INSTALLED:
                 return R.string.backend_setup_step_termux_api;
+            case TERMUX_API_PKG_CHECKING:
+                return R.string.backend_setup_step_termux_api_pkg_checking;
+            case TERMUX_API_PKG_NOT_INSTALLED:
+                return R.string.backend_setup_step_termux_api_pkg;
+            case TERMUX_API_PKG_INSTALLING:
+                return R.string.backend_setup_step_termux_api_pkg_installing;
             default:
                 return R.string.backend_setup_step_termux;
         }
@@ -202,5 +223,16 @@ public final class BackendSetupDialogs {
 
     private static void toastSeparateWindowHint(Context context) {
         Toast.makeText(context, R.string.backend_setup_return_hint, Toast.LENGTH_LONG).show();
+    }
+
+    private static void confirmTermuxApiPackageInstall(Context context) {
+        new AlertDialog.Builder(context)
+                .setTitle(R.string.backend_setup_pkg_install_confirm_title)
+                .setMessage(R.string.backend_setup_pkg_install_confirm_message)
+                .setPositiveButton(
+                        R.string.confirm_proceed,
+                        (d, w) -> TermuxApiPkgInstallRequest.notifyInstallRequested())
+                .setNegativeButton(R.string.confirm_cancel, null)
+                .show();
     }
 }

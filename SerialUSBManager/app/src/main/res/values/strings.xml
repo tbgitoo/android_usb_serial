@@ -69,8 +69,20 @@
     <string name="backend_setup_step_allow_external_apps">Android Run Command is granted, but Termux must allow external apps.\n\n1. Open Termux.\n2. Run: mkdir -p ~/.termux\n3. Edit ~/.termux/termux.properties (create the file if needed).\n4. Add a line: allow-external-apps=true\n5. Force-stop Termux (App info → Force stop) and open it again.\n6. Return to SerialUSBManager.\n\nThis is a one-time Termux setting, not a USB runtime failure.</string>
     <string name="backend_setup_step_transport_checking">Checking whether Termux accepts Run Command from this app…\n\nIf you just changed Termux settings, wait a moment or tap Retry check. When Termux is ready, the next step appears automatically.</string>
     <string name="backend_setup_retry_termux_check">Retry check</string>
-    <string name="backend_setup_step_termux_api">Next: install the Termux:API companion app from F-Droid (opens in its own window). This APK talks to Android USB when the manager opens serial devices; the main Termux app alone is not enough.\n\nAfter installing Termux:API, open Termux and run: pkg install termux-api\n\nReturn here when both are installed.</string>
+    <string name="backend_setup_step_termux_api">Next: install the Termux:API companion app from F-Droid (opens in its own window). This Android app handles USB permission and device open for termux-usb; the main Termux app alone is not enough.\n\nReturn here after Termux:API is installed.</string>
     <string name="backend_setup_install_termux_api_fdroid">Install Termux:API (F-Droid)</string>
+    <string name="backend_setup_step_termux_api_pkg_checking">Checking whether the Termux termux-api package is installed (termux-usb)…</string>
+    <string name="backend_setup_step_termux_api_pkg">The Termux:API Android app is installed, but the Termux package termux-api is still missing. That package provides the termux-usb command used to open USB serial devices.\n\nTap below to install it in Termux. You will be asked to confirm before anything is downloaded.</string>
+    <string name="backend_setup_install_termux_api_pkg">Install termux-api in Termux</string>
+    <string name="backend_setup_retry_termux_api_pkg_check">Retry check</string>
+    <string name="backend_setup_pkg_install_confirm_title">Install termux-api in Termux?</string>
+    <string name="backend_setup_pkg_install_confirm_message">SerialUSBManager will run pkg install termux-api in Termux via Run Command. This downloads packages from Termux repositories and requires network access in Termux.\n\nNothing is installed until you tap Proceed.</string>
+    <string name="backend_setup_step_termux_api_pkg_installing">Installing the termux-api package in Termux (termux-usb). This may take a minute. Keep Termux installed and network available.</string>
+    <string name="backend_setup_pkg_install_progress_title">Installing termux-api</string>
+    <string name="backend_setup_pkg_install_progress_message">Installing termux-api package in Termux…</string>
+    <string name="backend_setup_pkg_install_failed">termux-api package install did not finish. Tap Install backend to try again.</string>
+    <string name="backend_setup_pkg_install_in_progress">termux-api install is already running in Termux.</string>
+    <string name="backend_setup_pkg_install_succeeded">termux-api package is ready (termux-usb).</string>
     <string name="backend_setup_open_termux">Open Termux</string>
     <string name="backend_setup_install_fdroid">Get F-Droid</string>
     <string name="backend_setup_install_termux_fdroid">Install Termux (F-Droid)</string>

@@ -22,6 +22,9 @@ public final class TermuxRuntimePrerequisites {
         TERMUX_TRANSPORT_CHECKING,
         TERMUX_ALLOW_EXTERNAL_APPS_DISABLED,
         TERMUX_API_NOT_INSTALLED,
+        TERMUX_API_PKG_CHECKING,
+        TERMUX_API_PKG_NOT_INSTALLED,
+        TERMUX_API_PKG_INSTALLING,
         NONE
     }
 
@@ -112,7 +115,17 @@ public final class TermuxRuntimePrerequisites {
             return BlockReason.TERMUX_TRANSPORT_CHECKING;
         }
         if (!isTermuxApiAppInstalled(context)) {
+            TermuxApiPackageGate.reset();
             return BlockReason.TERMUX_API_NOT_INSTALLED;
+        }
+        if (TermuxApiPackageGate.isInstallInFlight()) {
+            return BlockReason.TERMUX_API_PKG_INSTALLING;
+        }
+        if (!TermuxApiPackageGate.isInstalled()) {
+            if (TermuxApiPackageGate.getState() == TermuxApiPackageGate.State.NOT_INSTALLED) {
+                return BlockReason.TERMUX_API_PKG_NOT_INSTALLED;
+            }
+            return BlockReason.TERMUX_API_PKG_CHECKING;
         }
         return BlockReason.NONE;
     }
