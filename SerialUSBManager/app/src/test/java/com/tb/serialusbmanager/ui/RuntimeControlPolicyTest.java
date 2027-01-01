@@ -33,14 +33,14 @@ public class RuntimeControlPolicyTest {
                 RuntimeControlPolicy.installState(true, true, true, true);
         assertTrue(
                 RuntimeControlPolicy.updateAvailable(
-                        "116981bc92ed23d1d4d11367e2f3934dae4744a2",
+                        "e31dc33982ac77b299f62574410ea518ed24d8ac",
                         "ca0cb7446af7047a38670de4371b0d2c85c379f6",
                         true));
         assertTrue(
                 RuntimeControlPolicy.showUpdateOrRepair(
                         install,
                         RuntimeControlPolicy.updateAvailable(
-                                "116981bc92ed23d1d4d11367e2f3934dae4744a2",
+                                "e31dc33982ac77b299f62574410ea518ed24d8ac",
                                 "ca0cb7446af7047a38670de4371b0d2c85c379f6",
                                 true)));
     }

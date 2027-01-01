@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -271,7 +272,9 @@ def manager_ipc_status(p: Dict[str, str]) -> dict:
     }
 
 
-def installation_errors(p: Dict[str, str]) -> List[str]:
+def installation_errors(
+    p: Dict[str, str], *, ignore_stale_manifest_shas: bool = False
+) -> List[str]:
     """Artifact/manifest validity only (no manager IPC, no USB)."""
     errors: List[str] = []
     pin = None
@@ -301,7 +304,7 @@ def installation_errors(p: Dict[str, str]) -> List[str]:
     if os.path.isfile(p["manifest"]):
         with open(p["manifest"], encoding="utf-8") as f:
             manifest = json.load(f)
-    if manifest:
+    if manifest and not ignore_stale_manifest_shas:
         installed = {
             c["id"]: sha256_file(c["dest"]) for c in component_map(p)
         }
@@ -433,14 +436,48 @@ def probe_result(p: Dict[str, str]) -> dict:
 
 
 def verify_result(
-    p: Dict[str, str], *, ignore_stale_manifest_commit: bool = False
+    p: Dict[str, str],
+    *,
+    ignore_stale_manifest_commit: bool = False,
+    ignore_stale_manifest_shas: bool = False,
 ) -> Tuple[bool, dict]:
     pr = probe_result(p)
-    errors = installation_errors(p)
+    errors = installation_errors(
+        p,
+        ignore_stale_manifest_shas=ignore_stale_manifest_shas
+        or ignore_stale_manifest_commit,
+    )
     if ignore_stale_manifest_commit and "manifest_commit_mismatch" in errors:
         errors = [e for e in errors if e != "manifest_commit_mismatch"]
     ok = len(errors) == 0
     return ok, {"probe": pr, "errors": errors, "healthy": ok}
+
+
+def stop_manager_gracefully(p: Dict[str, str], timeout_sec: float = 15.0) -> bool:
+    """SIGTERM manager so repair can replace natives; bridges owned by manager are torn down."""
+    if not manager_running(p["sock"]):
+        return True
+    pid_path = manager_pid_path(p)
+    pid: Optional[int] = None
+    if os.path.isfile(pid_path):
+        try:
+            with open(pid_path, encoding="utf-8") as f:
+                pid = int(f.read().strip() or "0") or None
+        except (OSError, ValueError):
+            pid = None
+    if pid is not None and pid > 0:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        except PermissionError:
+            pass
+    deadline = time.time() + timeout_sec
+    while time.time() < deadline:
+        if not manager_running(p["sock"]):
+            return True
+        time.sleep(0.25)
+    return not manager_running(p["sock"])
 
 
 def run_make(git_root: str, clean: bool) -> None:
@@ -636,6 +673,20 @@ def install_or_repair(p: Dict[str, str], repair: bool, op_cb) -> Tuple[bool, dic
     op_cb("deploy_ctl", {})
     deploy_ctl_scripts(git_root, p["serialusb_lib"], head, pin_template)
 
+    mgr_run = manager_running(p["sock"])
+    manager_stopped_for_repair = False
+    if repair and mgr_run:
+        op_cb("stop_manager", {"reason": "repair"})
+        if stop_manager_gracefully(p):
+            manager_stopped_for_repair = True
+            mgr_run = False
+        else:
+            return False, {
+                "code": "manager_stop_failed",
+                "message": "could not stop manager before native replace",
+                "hint": "Use Start manager in the app after stopping Termux tasks, then retry Update/repair",
+            }
+
     op_cb("build", {"stage": "make"})
     run_make(git_root, clean=repair)
 
@@ -643,7 +694,6 @@ def install_or_repair(p: Dict[str, str], repair: bool, op_cb) -> Tuple[bool, dic
     staging = os.path.join(p["staging_root"], f"i3-{uuid.uuid4().hex[:12]}")
     os.makedirs(staging, mode=0o700, exist_ok=True)
 
-    mgr_run = manager_running(p["sock"])
     activation = {"manager": "running_unchanged" if mgr_run else "installed"}
 
     replace_native = not mgr_run or repair
@@ -672,19 +722,32 @@ def install_or_repair(p: Dict[str, str], repair: bool, op_cb) -> Tuple[bool, dic
                     with open(c["dest"], "w", encoding="utf-8") as f:
                         f.write("# rollback-test-corrupt\n")
                     break
-        ok2, ver2 = verify_result(p, ignore_stale_manifest_commit=True)
+        ok2, ver2 = verify_result(
+            p,
+            ignore_stale_manifest_commit=True,
+            ignore_stale_manifest_shas=True,
+        )
         if not ok2:
             restore_backup(backup_dir, comps_to_install)
             return False, {"code": "post_install_verify_failed", "verify": ver2}
         manifest = build_manifest(p, pin, activation)
         atomic_write_json(p["manifest"], manifest, 0o600)
-        return True, {
+        if manager_stopped_for_repair:
+            op_cb("start_manager", {})
+            started, start_body = start_manager_process(p)
+            if started:
+                activation["manager"] = "restarted_after_repair"
+            else:
+                activation["manager"] = "stopped_restart_failed"
+                activation["manager_start_error"] = start_body
+        result = {
             "installed": True,
             "repair": repair,
             "activation": activation,
             "manifest_path": p["manifest"],
             "verify": ver2,
         }
+        return True, result
     except Exception as e:
         try:
             restore_backup(backup_dir, comps_to_install)
