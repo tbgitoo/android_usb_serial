@@ -145,6 +145,8 @@ public final class RuntimeUiCoordinator
   /** Only this coordinator may schedule ctl/UI work (prevents orphaned runnables after rotation). */
     private static volatile @Nullable RuntimeUiCoordinator foregroundCoordinator;
 
+    private @Nullable ArduinoUiCoordinator arduinoDelegate;
+
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private RuntimeProbeModel probeModel = RuntimeProbeModel.empty();
@@ -288,6 +290,10 @@ public final class RuntimeUiCoordinator
         this.appContext = context.getApplicationContext();
         this.host = host;
         RuntimeCtlPresenceGate.attach(this.appContext);
+    }
+
+    public void setArduinoDelegate(@Nullable ArduinoUiCoordinator delegate) {
+        this.arduinoDelegate = delegate;
     }
 
     private boolean ownsForegroundUi() {
@@ -1850,6 +1856,9 @@ public final class RuntimeUiCoordinator
             }
         } catch (JSONException e) {
             Log.w(TAG, "parse snapshot", e);
+        }
+        if (arduinoDelegate != null) {
+            arduinoDelegate.onRuntimeSnapshot(snapshot);
         }
         publish();
     }

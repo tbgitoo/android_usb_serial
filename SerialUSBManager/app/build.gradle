@@ -85,8 +85,12 @@ tasks.register('syncI1Assets') {
         def ctlB64 = ctlBytes.encodeBase64().toString()
         def mainPyFile = file("${i1ScriptsDir}/serialusb/serialusb_runtimectl_main.py")
         def provPyFile = file("${i1ScriptsDir}/serialusb/runtime_i3_provision.py")
+        def i6PyFile = file("${i1ScriptsDir}/serialusb/runtime_i6_arduino_provision.py")
+        def arduinoPinFile = file("${i1ScriptsDir}/serialusb/arduino_component_pin.json")
         def mainPyBytes = mainPyFile.bytes
         def provPyBytes = provPyFile.bytes
+        def i6PyBytes = i6PyFile.bytes
+        def arduinoPinBytes = arduinoPinFile.bytes
         def pinJsonBytes = i1RuntimeSourcePin.bytes
         def mainPySha = sha256HexForBytes(mainPyBytes)
         def provPySha = sha256HexForBytes(provPyBytes)
@@ -109,6 +113,8 @@ tasks.register('syncI1Assets') {
         new File(i1AssetsDir, 'runtime_source_pin.json').bytes = i1RuntimeSourcePin.bytes
         new File(i1AssetsDir, 'serialusb_runtimectl_main.py').bytes = mainPyBytes
         new File(i1AssetsDir, 'runtime_i3_provision.py').bytes = provPyBytes
+        new File(i1AssetsDir, 'runtime_i6_arduino_provision.py').bytes = i6PyBytes
+        new File(i1AssetsDir, 'arduino_component_pin.json').bytes = arduinoPinBytes
 
         def pkgDir = new File(i1GeneratedJavaDir, 'com/tb/serialusbmanager/bootstrap')
         pkgDir.mkdirs()

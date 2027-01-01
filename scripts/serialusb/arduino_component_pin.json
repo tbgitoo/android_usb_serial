@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "runtimectl_arduino_version": "i6-0.1.0",
+  "build_config_id": "termux-aarch64-clang-go",
+  "arduino_cli_config_relpath": ".config/arduino-cli/arduino-cli.yaml",
+  "components": [
+    {
+      "id": "arduino_cli",
+      "name": "arduino-cli",
+      "version": "969ba18",
+      "remote_url": "https://github.com/arduino/arduino-cli.git",
+      "commit": "969ba18d7fe0fa5deb77f8f6859936814e008e78",
+      "git_dir": "arduino-cli",
+      "install_kind": "go_binary_root",
+      "binary_name": "arduino-cli",
+      "dest_relpath": ".local/bin/arduino-cli"
+    },
+    {
+      "id": "serial_monitor",
+      "name": "serial-monitor",
+      "version": "0.15.0",
+      "remote_url": "https://github.com/arduino/serial-monitor.git",
+      "commit": "13b8e8058fd5c3eb24e97cba091f3a897aa20afb",
+      "git_dir": "serial-monitor",
+      "install_kind": "go_binary_builtin",
+      "binary_name": "serial-monitor",
+      "dest_relpath": "packages/builtin/tools/serial-monitor/0.15.0/serial-monitor"
+    },
+    {
+      "id": "serial_discovery",
+      "name": "serial-discovery",
+      "version": "1.5.2",
+      "remote_url": "https://github.com/arduino/serial-discovery.git",
+      "commit": "fcbd39ac7c612a1dd8a9a300d0534324315e5908",
+      "git_dir": "serial-discovery",
+      "install_kind": "go_binary_builtin",
+      "binary_name": "serial-discovery",
+      "dest_relpath": "packages/builtin/tools/serial-discovery/1.5.2/serial-discovery",
+      "patch_id": "serial_discovery_android"
+    },
+    {
+      "id": "mdns_discovery",
+      "name": "mdns-discovery",
+      "version": "1.1.0",
+      "remote_url": "https://github.com/arduino/mdns-discovery.git",
+      "commit": "435f0445a9d70f48d7bbd4910da23394e8a44bf9",
+      "git_dir": "mdns-discovery",
+      "install_kind": "go_binary_builtin",
+      "binary_name": "mdns-discovery",
+      "dest_relpath": "packages/builtin/tools/mdns-discovery/1.1.0/mdns-discovery"
+    },
+    {
+      "id": "dfu_discovery",
+      "name": "dfu-discovery",
+      "version": "0.1.2",
+      "remote_url": "https://github.com/arduino/dfu-discovery.git",
+      "commit": "d8474a7eb0279e7afb30ebd0a5f5de97fbb29530",
+      "git_dir": "dfu-discovery",
+      "install_kind": "dfu_cgo_builtin",
+      "binary_name": "dfu-discovery",
+      "dest_relpath": "packages/builtin/tools/dfu-discovery/0.1.2/dfu-discovery"
+    },
+    {
+      "id": "ctags",
+      "name": "ctags",
+      "version": "5.8-arduino12",
+      "remote_url": "https://github.com/arduino/ctags.git",
+      "commit": "740e75e1dca4adaaae8e66f16fc1573220235107",
+      "git_dir": "ctags",
+      "install_kind": "ctags_autotools_builtin",
+      "binary_name": "ctags",
+      "dest_relpath": "packages/builtin/tools/ctags/5.8-arduino12/ctags",
+      "patch_id": "ctags_android"
+    }
+  ],
+  "patches": {
+    "serial_discovery_android": {
+      "filename": "serial-discovery-v1.5.2-android.patch",
+      "sha256": "7d80f71525af55ede18162e2c7befcae1876bb12df72fbe8c00495b67c3a65eb",
+      "apply_from_repo_subdir": "patches"
+    },
+    "ctags_android": {
+      "filename": "ctags-5.8-arduino12-android.patch",
+      "sha256": "548c721ad2f3cc67ab097e22afa90c5439d28bd50033f4bfcb4fd4d76c6afcb8",
+      "apply_from_repo_subdir": "patches"
+    }
+  }
+}

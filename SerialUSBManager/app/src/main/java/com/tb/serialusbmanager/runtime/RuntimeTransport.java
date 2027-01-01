@@ -66,7 +66,24 @@ public final class RuntimeTransport {
                 || "start_manager".equals(op)
                 || "version".equals(op)
                 || "i2_simulate_long".equals(op)
-                || "i2_simulate_complete".equals(op);
+                || "i2_simulate_complete".equals(op)
+                || "arduino_probe".equals(op)
+                || "arduino_verify".equals(op)
+                || "arduino_install".equals(op)
+                || "arduino_repair".equals(op)
+                || "arduino_operation_record".equals(op);
+    }
+
+    public static boolean dispatchArduinoShort(Context context, String requestId, String op) {
+        return dispatchCtl(context, requestId, op, null, true);
+    }
+
+    public static boolean dispatchArduinoLong(Context context, String requestId, String op) {
+        return dispatchCtl(context, requestId, op, null, false);
+    }
+
+    public static boolean queryArduinoOperationRecord(Context context, String requestId) {
+        return dispatchCtl(context, requestId, "arduino_operation_record", null, true);
     }
 
     /** I5: targeted LIST_PORTS provision via ctl ({@code usb_path} as operation arg). */

@@ -17,6 +17,22 @@
     <string name="section_device">DEVICE</string>
     <string name="section_serial_status">SERIAL STATUS</string>
     <string name="section_runtime">RUNTIME</string>
+    <string name="section_arduino">ARDUINO TOOLING (optional)</string>
+    <string name="arduino_status_unknown">Arduino: checking…</string>
+    <string name="arduino_status_not_installed">Arduino: not installed</string>
+    <string name="arduino_status_valid">Arduino: installed and verified</string>
+    <string name="arduino_status_incomplete">Arduino: incomplete or outdated</string>
+    <string name="arduino_install_in_progress">Arduino: install/repair in progress (Termux)</string>
+    <string name="arduino_transport_unavailable">Arduino: Termux ctl unavailable</string>
+    <string name="action_arduino_info">Arduino info</string>
+    <string name="action_arduino_verify">Verify Arduino</string>
+    <string name="action_arduino_install">Install Arduino tooling</string>
+    <string name="action_arduino_repair">Repair Arduino</string>
+    <string name="arduino_install_consent_title">Install Arduino toolchain?</string>
+    <string name="arduino_install_consent_message">Builds pinned arduino-cli and five builtins natively in Termux (may take a long time). USB serial keeps working if you cancel.</string>
+    <string name="arduino_repair_consent_title">Repair Arduino toolchain?</string>
+    <string name="arduino_repair_consent_message">Rebuilds and reinstalls pinned Arduino components. Existing binaries are backed up before replacement.</string>
+    <string name="arduino_info_title">Arduino tooling</string>
 
     <string name="runtime_install_valid">Installation: valid</string>
     <string name="runtime_install_missing">Installation: missing or incomplete</string>

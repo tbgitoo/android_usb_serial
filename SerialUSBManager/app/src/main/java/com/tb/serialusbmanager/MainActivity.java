@@ -34,6 +34,7 @@ import com.tb.serialusbmanager.ui.ManagerStatusIndex;
 import com.tb.serialusbmanager.ui.AutomatedBackendSetupDialogs;
 import com.tb.serialusbmanager.ui.RuntimeControlPolicy;
 import com.tb.serialusbmanager.ui.ConnectSerialPolicy;
+import com.tb.serialusbmanager.ui.ArduinoUiCoordinator;
 import com.tb.serialusbmanager.ui.RuntimeUiCoordinator;
 import com.tb.serialusbmanager.ui.SerialStatusFormatter;
 import com.tb.serialusbmanager.usb.DeviceRecord;
@@ -49,7 +50,8 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
-public class MainActivity extends AppCompatActivity implements RuntimeUiCoordinator.Host {
+public class MainActivity extends AppCompatActivity
+        implements RuntimeUiCoordinator.Host, ArduinoUiCoordinator.Host {
 
     private TextView deviceCountView;
     private TextView errorView;
@@ -67,6 +69,14 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
     private MaterialButton buttonInstall;
     private MaterialButton buttonRepair;
     private MaterialButton buttonStartManager;
+
+    private TextView arduinoStatusView;
+    private MaterialButton buttonArduinoInfo;
+    private MaterialButton buttonArduinoVerify;
+    private MaterialButton buttonArduinoInstall;
+    private MaterialButton buttonArduinoRepair;
+    private @Nullable ArduinoUiCoordinator arduinoCoordinator;
+    private @Nullable ArduinoUiCoordinator.ArduinoUiState arduinoUiState;
 
     private @Nullable UsbEnumeration currentEnumeration;
     private boolean usbReceiverRegistered;
@@ -134,6 +144,14 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
         buttonStartManager = findViewById(R.id.button_runtime_start_manager);
 
         runtimeCoordinator = new RuntimeUiCoordinator(this, this);
+        arduinoCoordinator = new ArduinoUiCoordinator(this, this);
+        runtimeCoordinator.setArduinoDelegate(arduinoCoordinator);
+
+        arduinoStatusView = findViewById(R.id.text_arduino_status);
+        buttonArduinoInfo = findViewById(R.id.button_arduino_info);
+        buttonArduinoVerify = findViewById(R.id.button_arduino_verify);
+        buttonArduinoInstall = findViewById(R.id.button_arduino_install);
+        buttonArduinoRepair = findViewById(R.id.button_arduino_repair);
 
         MaterialButton refreshButton = findViewById(R.id.button_refresh);
         refreshButton.setOnClickListener(v -> onManualRefresh());
@@ -146,6 +164,11 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
         buttonInstall.setOnClickListener(v -> offerNativeRuntimeInstallConsent());
         buttonRepair.setOnClickListener(v -> confirmRepair());
         buttonStartManager.setOnClickListener(v -> runtimeCoordinator.requestStartManager());
+
+        buttonArduinoInfo.setOnClickListener(v -> arduinoCoordinator.requestProbe());
+        buttonArduinoVerify.setOnClickListener(v -> arduinoCoordinator.requestVerify());
+        buttonArduinoInstall.setOnClickListener(v -> confirmArduinoInstall());
+        buttonArduinoRepair.setOnClickListener(v -> confirmArduinoRepair());
 
         refreshEnumeration();
     }
@@ -160,10 +183,14 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
         super.onResume();
         registerUsbReceiver();
         runtimeCoordinator.onResume();
+        arduinoCoordinator.onResume();
         runtimeCoordinator.refreshSerialStatusOnForegroundResume();
         refreshEnumeration();
         if (runtimeUiState != null) {
             bindRuntimePanel(runtimeUiState);
+        }
+        if (arduinoUiState != null) {
+            bindArduinoPanel(arduinoUiState);
         }
         ExternalAppLaunch.bringHostTaskForward(this);
     }
@@ -180,6 +207,55 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
         runtimeCoordinator.onPause();
         runtimeCoordinator.onDestroyUi();
         super.onDestroy();
+    }
+
+    @Override
+    @Override
+    public void onArduinoUiUpdate(ArduinoUiCoordinator.ArduinoUiState state) {
+        arduinoUiState = state;
+        bindArduinoPanel(state);
+    }
+
+    private void bindArduinoPanel(ArduinoUiCoordinator.ArduinoUiState state) {
+        arduinoStatusView.setText(state.summary);
+        boolean busy = state.longOpInFlight;
+        boolean canCtl = state.transportReady && !busy;
+        buttonArduinoInfo.setEnabled(canCtl);
+        buttonArduinoVerify.setEnabled(canCtl);
+        buttonArduinoInstall.setEnabled(canCtl && !state.healthy);
+        buttonArduinoRepair.setEnabled(canCtl && state.probeAnswered && (state.partialInstall || state.healthy));
+    }
+
+    private void confirmArduinoInstall() {
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.arduino_install_consent_title)
+                .setMessage(R.string.arduino_install_consent_message)
+                .setPositiveButton(
+                        android.R.string.ok,
+                        (d, w) -> {
+                            if (!arduinoCoordinator.requestInstall()) {
+                                Toast.makeText(this, R.string.runtime_transport_unavailable, Toast.LENGTH_LONG)
+                                        .show();
+                            }
+                        })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void confirmArduinoRepair() {
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.arduino_repair_consent_title)
+                .setMessage(R.string.arduino_repair_consent_message)
+                .setPositiveButton(
+                        android.R.string.ok,
+                        (d, w) -> {
+                            if (!arduinoCoordinator.requestRepair()) {
+                                Toast.makeText(this, R.string.runtime_transport_unavailable, Toast.LENGTH_LONG)
+                                        .show();
+                            }
+                        })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
     }
 
     @Override

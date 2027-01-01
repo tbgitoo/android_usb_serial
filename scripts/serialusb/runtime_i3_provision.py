@@ -548,6 +548,8 @@ def deploy_ctl_scripts(git_root: str, serialusb_lib: str, head: str, pin_templat
         "serialusb-runtimectl",
         "serialusb_runtimectl_main.py",
         "runtime_i3_provision.py",
+        "runtime_i6_arduino_provision.py",
+        "arduino_component_pin.json",
     ):
         src = os.path.join(git_root, "scripts", "serialusb", name)
         dest = os.path.join(serialusb_lib, name)
@@ -557,8 +559,14 @@ def deploy_ctl_scripts(git_root: str, serialusb_lib: str, head: str, pin_templat
                 os.chmod(dest, 0o755)
             elif name.endswith(".py"):
                 os.chmod(dest, 0o755)
+            elif name.endswith(".json"):
+                os.chmod(dest, 0o644)
             else:
                 os.chmod(dest, 0o644)
+    patches_src = os.path.join(git_root, "patches")
+    patches_dest = os.path.join(serialusb_lib, "patches")
+    if os.path.isdir(patches_src):
+        shutil.copytree(patches_src, patches_dest, dirs_exist_ok=True)
     pin_path = os.path.join(serialusb_lib, PIN_BASENAME)
     atomic_write_json(pin_path, canonical_pin_for_head(head, pin_template), 0o644)
 
