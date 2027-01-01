@@ -60,14 +60,16 @@ public final class TermuxTransportGate {
         probeDispatchedElapsedMs = 0L;
     }
 
-    /** Clear stale failure before a new resume probe (keeps {@link State#READY}). */
+    /** Clear stale in-flight probe before resume (keeps {@link State#READY} and policy failure). */
     public static void prepareRecheckOnResume() {
-        if (state == State.READY) {
+        if (state == State.READY || state == State.ALLOW_EXTERNAL_APPS_DISABLED) {
             return;
         }
         mainHandler.removeCallbacks(probeTimeoutRunnable);
         probeInFlight = false;
-        state = State.UNKNOWN;
+        if (state == State.FAILED_OTHER) {
+            state = State.UNKNOWN;
+        }
     }
 
     public static void setStateListener(@Nullable Runnable listener) {
@@ -93,20 +95,33 @@ public final class TermuxTransportGate {
             notifyListener();
             return;
         }
-        String errmsg = resultBundle.getString("errmsg", "");
-        int err = resultBundle.getInt("err", 0);
-        int exitCode = resultBundle.getInt("exitCode", 0);
-        if (errmsg != null
-                && errmsg.toLowerCase(java.util.Locale.US).contains("allow-external-apps")) {
-            state = State.ALLOW_EXTERNAL_APPS_DISABLED;
-        } else if (err != 0) {
-            state = State.FAILED_OTHER;
-        } else if (resultBundle.containsKey("exitCode") && exitCode != 0) {
-            state = State.FAILED_OTHER;
-        } else {
-            state = State.READY;
-        }
-        notifyListener();
+        applyProbeBundleOnMain(resultBundle);
+    }
+
+    private static void applyProbeBundleOnMain(Bundle resultBundle) {
+        mainHandler.post(
+                () -> {
+                    String errmsg = resultBundle.getString("errmsg");
+                    if (errmsg != null
+                            && errmsg.toLowerCase(java.util.Locale.US)
+                                    .contains("allow-external-apps")) {
+                        state = State.ALLOW_EXTERNAL_APPS_DISABLED;
+                        notifyListener();
+                        return;
+                    }
+                    boolean hasExit = resultBundle.containsKey("exitCode");
+                    boolean hasErr = resultBundle.containsKey("err");
+                    int exitCode = hasExit ? resultBundle.getInt("exitCode") : 0;
+                    int err = hasErr ? resultBundle.getInt("err") : 0;
+                    if (hasExit) {
+                        state = exitCode == 0 ? State.READY : State.FAILED_OTHER;
+                    } else if (hasErr && err > 0) {
+                        state = State.FAILED_OTHER;
+                    } else {
+                        state = State.READY;
+                    }
+                    notifyListener();
+                });
     }
 
     public static void requestProbeIfNeeded(Context context) {

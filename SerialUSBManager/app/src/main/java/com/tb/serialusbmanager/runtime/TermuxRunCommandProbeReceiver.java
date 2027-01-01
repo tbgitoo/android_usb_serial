@@ -25,27 +25,23 @@ public class TermuxRunCommandProbeReceiver extends BroadcastReceiver {
         final PendingResult pending = goAsync();
         Bundle result = extractResultBundle(intent);
         TermuxTransportGate.onProbeResult(result);
-        int errLogged = result != null ? result.getInt("err", result.getInt("exitCode", -1)) : -1;
-        Log.i(TAG, "probe result err=" + errLogged + " bundle=" + (result != null));
+        int exitLogged = result != null && result.containsKey("exitCode") ? result.getInt("exitCode") : -1;
+        int errLogged = result != null && result.containsKey("err") ? result.getInt("err") : -1;
+        Log.i(
+                TAG,
+                "probe result bundle="
+                        + (result != null)
+                        + " exitCode="
+                        + exitLogged
+                        + " err="
+                        + errLogged
+                        + " gate="
+                        + TermuxTransportGate.getState());
         pending.finish();
     }
 
     @Nullable
     static Bundle extractResultBundle(Intent intent) {
-        Bundle nested = intent.getBundleExtra(RESULT_BUNDLE_KEY);
-        if (nested != null) {
-            return nested;
-        }
-        Bundle extras = intent.getExtras();
-        if (extras == null) {
-            return null;
-        }
-        if (extras.containsKey("err")
-                || extras.containsKey("errmsg")
-                || extras.containsKey("exitCode")
-                || extras.containsKey("stdout")) {
-            return extras;
-        }
-        return null;
+        return intent.getBundleExtra(RESULT_BUNDLE_KEY);
     }
 }

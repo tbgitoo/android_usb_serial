@@ -22,7 +22,9 @@ public final class I1Constants {
             LIB_SERIALUSB + "/i1-bootstrap-runtimectl.sh";
     public static final String RUNTIMECTL_PATH = LIB_SERIALUSB + "/serialusb-runtimectl";
 
-    public static final String TERMUX_BASH = "/data/data/com.termux/files/usr/bin/bash";
+    public static final String TERMUX_PREFIX = "/data/data/com.termux/files/usr";
+    public static final String TERMUX_BASH = TERMUX_PREFIX + "/bin/bash";
+    public static final String TERMUX_AM = TERMUX_PREFIX + "/bin/am";
 
     public static final String ACTION_ENSURE_RUNTIMECTL =
             "com.tb.serialusbmanager.bootstrap.ENSURE_RUNTIMECTL";

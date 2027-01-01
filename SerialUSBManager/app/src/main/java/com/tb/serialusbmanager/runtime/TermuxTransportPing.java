@@ -23,8 +23,6 @@ public final class TermuxTransportPing {
     private static final String EXTRA_ARGUMENTS = "com.termux.RUN_COMMAND_ARGUMENTS";
     private static final String EXTRA_BACKGROUND = "com.termux.RUN_COMMAND_BACKGROUND";
     private static final String EXTRA_WORKDIR = "com.termux.RUN_COMMAND_WORKDIR";
-    private static final String TERMUX_AM =
-            "/data/data/com.termux/files/usr/bin/bin/am";
 
     private TermuxTransportPing() {
     }
@@ -62,9 +60,9 @@ public final class TermuxTransportPing {
         String receiver =
                 packageName
                         + "/com.tb.serialusbmanager.runtime.RuntimeTermuxResponseReceiver";
-        return "exec '"
-                + TERMUX_AM
-                + "' broadcast -a "
+        return "set -e; AM=\"${PREFIX:-"
+                + I1Constants.TERMUX_PREFIX
+                + "}/bin/am\"; exec \"$AM\" broadcast -a "
                 + RuntimeConstants.ACTION_TERMUX_RESPONSE
                 + " -n "
                 + receiver

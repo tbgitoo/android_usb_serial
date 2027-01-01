@@ -83,7 +83,7 @@ public final class RuntimeUiCoordinator implements RuntimeUiNotifier.Listener, T
                     if (!resumed) {
                         return;
                     }
-                    if (TermuxRuntimePrerequisites.canUseRunCommand(appContext)) {
+                    if (TermuxRuntimePrerequisites.mayDispatchRuntimeCtl(appContext)) {
                         requestStatus();
                     }
                     mainHandler.postDelayed(this, PERIODIC_MS);
@@ -167,6 +167,7 @@ public final class RuntimeUiCoordinator implements RuntimeUiNotifier.Listener, T
         transportGateCtlInFlight = false;
         TermuxTransportGate.requestProbeIfNeeded(appContext);
         requestTransportGateConfirm();
+        publish();
     }
 
     public void onPause() {
@@ -179,6 +180,10 @@ public final class RuntimeUiCoordinator implements RuntimeUiNotifier.Listener, T
     }
 
     public void refreshAll() {
+        if (!TermuxRuntimePrerequisites.mayDispatchRuntimeCtl(appContext)) {
+            publish();
+            return;
+        }
         requestProbe();
         requestStatus();
         queryOperationRecord();
@@ -240,7 +245,7 @@ public final class RuntimeUiCoordinator implements RuntimeUiNotifier.Listener, T
         boolean allowed =
                 forTransportGateOnly
                         ? !TermuxRuntimePrerequisites.shouldSuppressRunCommandDispatch(appContext)
-                        : TermuxRuntimePrerequisites.canUseRunCommand(appContext);
+                        : TermuxRuntimePrerequisites.mayDispatchRuntimeCtl(appContext);
         if (!allowed) {
             transportDispatchOk = false;
             transportMessage = "";
@@ -264,7 +269,7 @@ public final class RuntimeUiCoordinator implements RuntimeUiNotifier.Listener, T
     }
 
     private boolean dispatchLong(String op) {
-        if (!TermuxRuntimePrerequisites.canUseRunCommand(appContext)) {
+        if (!TermuxRuntimePrerequisites.mayDispatchRuntimeCtl(appContext)) {
             transportDispatchOk = false;
             transportMessage = "";
             publish();
@@ -329,7 +334,9 @@ public final class RuntimeUiCoordinator implements RuntimeUiNotifier.Listener, T
                 }
                 if (snapshot.ok) {
                     transportMessage = "";
-                    if (result.optJSONObject("availability") == null && !result.has("probe")) {
+                    if (result.optJSONObject("availability") == null
+                            && !result.has("probe")
+                            && TermuxRuntimePrerequisites.mayDispatchRuntimeCtl(appContext)) {
                         requestProbe();
                         requestStatus();
                     }
@@ -344,7 +351,8 @@ public final class RuntimeUiCoordinator implements RuntimeUiNotifier.Listener, T
                     String st = opRec.optString("state", "");
                     longOpInFlight = RuntimeControlPolicy.longOpInFlight(st);
                     provisionSummary = formatOpRecord(opRec);
-                    if ("succeeded".equals(st) || "failed".equals(st)) {
+                    if (("succeeded".equals(st) || "failed".equals(st))
+                            && TermuxRuntimePrerequisites.mayDispatchRuntimeCtl(appContext)) {
                         requestProbe();
                     }
                 }
@@ -397,7 +405,7 @@ public final class RuntimeUiCoordinator implements RuntimeUiNotifier.Listener, T
         }
         mainHandler.postDelayed(
                 () -> {
-                    if (!TermuxRuntimePrerequisites.canUseRunCommand(appContext)) {
+                    if (!TermuxRuntimePrerequisites.mayDispatchRuntimeCtl(appContext)) {
                         return;
                     }
                     if (probeAnswered

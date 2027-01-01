@@ -85,6 +85,11 @@ public final class TermuxRuntimePrerequisites {
         return maySendRunCommandToTermux(context) && TermuxTransportGate.isReady();
     }
 
+    /** Safe to invoke {@code serialusb-runtimectl} (all Install-backend steps done). */
+    public static boolean mayDispatchRuntimeCtl(Context context) {
+        return canUseRunCommand(context) && backendSetupComplete(context);
+    }
+
     /**
      * First missing prerequisite: F-Droid (if Termux missing) → Termux → APK permission → Termux
      * transport gate → Termux:API companion app.
