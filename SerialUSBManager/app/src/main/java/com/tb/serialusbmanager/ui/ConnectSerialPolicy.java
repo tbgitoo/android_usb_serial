@@ -52,11 +52,32 @@ public final class ConnectSerialPolicy {
                 && !longOpInFlight;
     }
 
+    /** Manager reports {@code pty_active} with a PTY path (exportable {@code ports[]} not required). */
+    public static boolean hasActivePtySession(@Nullable ManagerStatusIndex.DeviceRow row) {
+        if (row == null || !"pty_active".equals(row.state)) {
+            return false;
+        }
+        String pty = row.ptyPath;
+        if ((pty == null || pty.isEmpty()) && row.portInfo != null) {
+            pty = row.portInfo.ptyPath;
+        }
+        return pty != null && !pty.isEmpty();
+    }
+
+    public static boolean showDisconnectingLabel(
+            @Nullable String pendingDisconnectUsbPath, String devicePath) {
+        return pendingDisconnectUsbPath != null && pendingDisconnectUsbPath.equals(devicePath);
+    }
+
     public static boolean showDisconnectButton(
             boolean connectSerialUiEnabled,
             @Nullable String pendingConnectUsbPath,
+            @Nullable String pendingDisconnectUsbPath,
             @Nullable ManagerStatusIndex.DeviceRow row) {
         if (!connectSerialUiEnabled) {
+            return false;
+        }
+        if (pendingDisconnectUsbPath != null && !pendingDisconnectUsbPath.isEmpty()) {
             return false;
         }
         if (pendingConnectUsbPath != null && !pendingConnectUsbPath.isEmpty()) {
@@ -78,8 +99,12 @@ public final class ConnectSerialPolicy {
     public static boolean showConnectButton(
             boolean connectSerialUiEnabled,
             @Nullable String pendingConnectUsbPath,
+            @Nullable String pendingDisconnectUsbPath,
             @Nullable ManagerStatusIndex.DeviceRow row) {
         if (!connectSerialUiEnabled) {
+            return false;
+        }
+        if (pendingDisconnectUsbPath != null && !pendingDisconnectUsbPath.isEmpty()) {
             return false;
         }
         if (pendingConnectUsbPath != null && !pendingConnectUsbPath.isEmpty()) {

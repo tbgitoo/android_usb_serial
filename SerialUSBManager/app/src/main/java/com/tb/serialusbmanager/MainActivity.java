@@ -532,6 +532,8 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
         }
         String pendingConnect =
                 runtimeUiState != null ? runtimeUiState.pendingConnectUsbPath : null;
+        String pendingDisconnect =
+                runtimeUiState != null ? runtimeUiState.pendingDisconnectUsbPath : null;
         long now = System.currentTimeMillis();
 
         float density = getResources().getDisplayMetrics().density;
@@ -549,6 +551,7 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
                             mgrReachable,
                             connectSerialUiEnabled,
                             pendingConnect,
+                            pendingDisconnect,
                             now,
                             padH,
                             padV,
@@ -576,6 +579,7 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
             boolean mgrReachable,
             boolean connectSerialUiEnabled,
             @Nullable String pendingConnectUsbPath,
+            @Nullable String pendingDisconnectUsbPath,
             long nowMs,
             int padH,
             int padV,
@@ -600,20 +604,25 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
         chevron.setContentDescription(
                 getString(expanded ? R.string.device_section_collapse : R.string.device_section_expand));
         final String usbPath = device.path;
-        chevron.setOnClickListener(
+        View.OnClickListener toggleExpand =
                 v -> {
                     deviceSectionExpanded.put(usbPath, !isDeviceSectionExpanded(usbPath));
                     refreshEnumeration();
-                });
+                };
+        chevron.setOnClickListener(toggleExpand);
         headerRow.addView(chevron);
 
         LinearLayout titleCol = new LinearLayout(this);
         titleCol.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams titleLp =
                 new LinearLayout.LayoutParams(
+                        0,
                         LinearLayout.LayoutParams.WRAP_CONTENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT);
+                        1f);
         titleCol.setLayoutParams(titleLp);
+        titleCol.setClickable(true);
+        titleCol.setFocusable(true);
+        titleCol.setOnClickListener(toggleExpand);
 
         TextView deviceHeading = new TextView(this);
         deviceHeading.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelLarge);
@@ -634,15 +643,16 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
         }
         headerRow.addView(titleCol);
 
-        View spacer = new View(this);
-        headerRow.addView(
-                spacer,
-                new LinearLayout.LayoutParams(0, 0, 1f));
-
         LinearLayout actionCol = new LinearLayout(this);
         actionCol.setOrientation(LinearLayout.VERTICAL);
 
-        if (ConnectSerialPolicy.showConnectingLabel(pendingConnectUsbPath, device.path)) {
+        if (ConnectSerialPolicy.showDisconnectingLabel(pendingDisconnectUsbPath, device.path)) {
+            TextView disconnecting = new TextView(this);
+            disconnecting.setTextAppearance(
+                    com.google.android.material.R.style.TextAppearance_Material3_BodySmall);
+            disconnecting.setText(R.string.serial_disconnecting);
+            actionCol.addView(disconnecting);
+        } else if (ConnectSerialPolicy.showConnectingLabel(pendingConnectUsbPath, device.path)) {
             TextView connecting = new TextView(this);
             connecting.setTextAppearance(
                     com.google.android.material.R.style.TextAppearance_Material3_BodySmall);
@@ -650,7 +660,10 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
             actionCol.addView(connecting);
         } else {
             if (ConnectSerialPolicy.showConnectButton(
-                    connectSerialUiEnabled, pendingConnectUsbPath, row)) {
+                    connectSerialUiEnabled,
+                    pendingConnectUsbPath,
+                    pendingDisconnectUsbPath,
+                    row)) {
                 MaterialButton connectBtn = new MaterialButton(this);
                 connectBtn.setText(R.string.action_connect_serial_short);
                 connectBtn.setOnClickListener(
@@ -669,7 +682,10 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
                 actionCol.addView(connectBtn);
             }
             if (ConnectSerialPolicy.showDisconnectButton(
-                    connectSerialUiEnabled, pendingConnectUsbPath, row)) {
+                    connectSerialUiEnabled,
+                    pendingConnectUsbPath,
+                    pendingDisconnectUsbPath,
+                    row)) {
                 MaterialButton disconnectBtn = new MaterialButton(this);
                 disconnectBtn.setText(R.string.action_disconnect_serial);
                 disconnectBtn.setOnClickListener(

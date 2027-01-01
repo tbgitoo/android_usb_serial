@@ -49,9 +49,10 @@ public class ConnectSerialPolicyTest {
         ManagerStatusIndex.DeviceRow active =
                 new ManagerStatusIndex.DeviceRow(
                         "/p", "pty_active", "/dev/pts/2", "r", "", "", null);
-        assertTrue(ConnectSerialPolicy.showDisconnectButton(true, null, active));
+        assertTrue(ConnectSerialPolicy.showDisconnectButton(true, null, null, active));
         assertFalse(
-                ConnectSerialPolicy.showConnectButton(true, null, active));
+                ConnectSerialPolicy.showConnectButton(true, null, null, active));
+        assertTrue(ConnectSerialPolicy.hasActivePtySession(active));
     }
 
     @Test
@@ -65,8 +66,8 @@ public class ConnectSerialPolicyTest {
                         "",
                         "",
                         null);
-        assertTrue(ConnectSerialPolicy.showConnectButton(true, null, candidate));
-        assertFalse(ConnectSerialPolicy.showConnectButton(false, null, candidate));
-        assertFalse(ConnectSerialPolicy.showConnectButton(true, "/other", candidate));
+        assertTrue(ConnectSerialPolicy.showConnectButton(true, null, null, candidate));
+        assertFalse(ConnectSerialPolicy.showConnectButton(false, null, null, candidate));
+        assertFalse(ConnectSerialPolicy.showConnectButton(true, "/other", null, candidate));
     }
 }
