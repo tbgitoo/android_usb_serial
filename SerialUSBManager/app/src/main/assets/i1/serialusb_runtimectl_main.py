@@ -128,7 +128,7 @@ def notify(kind, ok, result=None, error=None):
         "--es",
         "kind",
         kind,
-        "--es",
+        "--ez",
         "ok",
         "true" if ok else "false",
     ]

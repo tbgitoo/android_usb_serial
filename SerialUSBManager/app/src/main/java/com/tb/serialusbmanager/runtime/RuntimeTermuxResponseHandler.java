@@ -30,7 +30,7 @@ public final class RuntimeTermuxResponseHandler {
                     intent.getStringExtra(RuntimeConstants.EXTRA_PROTOCOL_VERSION),
                     requestId,
                     intent.getStringExtra(RuntimeConstants.EXTRA_KIND),
-                    intent.getBooleanExtra(RuntimeConstants.EXTRA_OK, false),
+                    BroadcastExtras.getOk(intent, RuntimeConstants.EXTRA_OK, false),
                     intent.getStringExtra(RuntimeConstants.EXTRA_RESULT_JSON),
                     intent.getStringExtra(RuntimeConstants.EXTRA_ERROR_CODE),
                     intent.getStringExtra(RuntimeConstants.EXTRA_ERROR_MESSAGE));
