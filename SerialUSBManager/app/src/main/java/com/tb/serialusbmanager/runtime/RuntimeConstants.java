@@ -22,6 +22,8 @@ public final class RuntimeConstants {
     public static final String KIND_TRANSPORT_PING = "transport_ping";
     public static final String KIND_TERMUX_API_PKG_STATUS = "termux_api_pkg_status";
     public static final String KIND_TERMUX_BUILD_DEPS_STATUS = "termux_build_deps_status";
+    /** Termux → APK: {@code test -x} canonical runtimectl + main py (no ctl execution). */
+    public static final String KIND_RUNTIME_CTL_PRESENCE = "runtime_ctl_presence";
 
     public static final String ACTION_REQUEST_MANAGER_STATUS =
             "com.tb.serialusbmanager.runtime.REQUEST_MANAGER_STATUS";

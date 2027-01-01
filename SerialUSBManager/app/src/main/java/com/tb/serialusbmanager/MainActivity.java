@@ -324,7 +324,8 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
                             || state.installUi == RuntimeControlPolicy.InstallUiState.MISSING;
             boolean showVerify =
                     state.installUi == RuntimeControlPolicy.InstallUiState.VALID
-                            || state.installUi == RuntimeControlPolicy.InstallUiState.INVALID;
+                            || state.installUi == RuntimeControlPolicy.InstallUiState.INVALID
+                            || state.installUi == RuntimeControlPolicy.InstallUiState.UNKNOWN;
 
             buttonInstallBackend.setVisibility(View.GONE);
             buttonVerify.setVisibility(showVerify ? View.VISIBLE : View.GONE);

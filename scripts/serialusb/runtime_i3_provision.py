@@ -541,6 +541,41 @@ def build_tools_missing() -> List[str]:
     return missing
 
 
+def ensure_git_at_pin(p: Dict[str, str], pin_template: dict, op_cb) -> None:
+    """Shallow detached checkout at the pinned commit (fresh tablet has no ~/git tree)."""
+    git_root = p["git_root"]
+    remote = pin_template.get("remote_url", "https://github.com/tbgitoo/android_usb_serial")
+    commit = pin_template.get("commit")
+    if not commit or not isinstance(commit, str):
+        raise ValueError("runtime source pin missing commit")
+    git_meta = os.path.join(git_root, ".git")
+    if os.path.isdir(git_meta):
+        try:
+            if git_head(git_root) == commit and git_clean_enough(git_root):
+                return
+        except subprocess.CalledProcessError:
+            pass
+        shutil.rmtree(git_root)
+    parent = os.path.dirname(git_root.rstrip("/")) or "."
+    os.makedirs(parent, exist_ok=True)
+    op_cb("git_checkout", {"commit": commit, "remote": remote})
+    subprocess.check_call(
+        ["git", "clone", "--depth", "1", "--no-checkout", remote, git_root],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+    )
+    subprocess.check_call(
+        ["git", "-C", git_root, "fetch", "--depth", "1", "origin", commit],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+    )
+    subprocess.check_call(
+        ["git", "-C", git_root, "checkout", "--detach", "FETCH_HEAD"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+    )
+
+
 def install_or_repair(p: Dict[str, str], repair: bool, op_cb) -> Tuple[bool, dict]:
     miss = build_tools_missing()
     if miss:
@@ -549,14 +584,25 @@ def install_or_repair(p: Dict[str, str], repair: bool, op_cb) -> Tuple[bool, dic
             "missing": miss,
             "hint": "pkg install -y git make clang pkg-config libusb",
         }
-    git_root = p["git_root"]
-    if not os.path.isdir(git_root):
-        return False, {"code": "no_git_root", "message": git_root}
-    head = git_head(git_root)
     try:
         pin_template = load_pin(p)
-    except OSError:
-        pin_template = {}
+    except OSError as e:
+        return False, {
+            "code": "missing_pin",
+            "message": str(e),
+            "hint": "Run Install native USB tooling once so the APK bootstrap stages runtime_source_pin.json",
+        }
+    try:
+        ensure_git_at_pin(p, pin_template, op_cb)
+    except (subprocess.CalledProcessError, ValueError) as e:
+        return False, {
+            "code": "git_checkout_failed",
+            "message": str(e),
+            "commit": pin_template.get("commit"),
+            "hint": "Termux needs network; remove ~/git/android_usb_serial if the checkout is corrupt",
+        }
+    git_root = p["git_root"]
+    head = git_head(git_root)
     pin = canonical_pin_for_head(head, pin_template)
     emb = embedded_pin_commit(p)
     if emb and emb != head and emb == "0" * 40:

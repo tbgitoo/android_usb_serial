@@ -41,6 +41,10 @@ public final class RuntimeTransport {
             Log.e(TAG, "disallowed op: " + op);
             return false;
         }
+        if (!RuntimeCtlPresenceGate.isPresent()) {
+            Log.i(TAG, "skip ctl dispatch op=" + op + " (runtimectl not present on disk)");
+            return false;
+        }
         String[] args = operationId == null || operationId.isEmpty()
                 ? new String[] {requestId, op}
                 : new String[] {requestId, op, operationId};

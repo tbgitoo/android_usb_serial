@@ -10,8 +10,12 @@ import androidx.annotation.Nullable;
 
 import com.tb.serialusbmanager.R;
 import com.tb.serialusbmanager.bootstrap.I1BootstrapNotifier;
+import com.tb.serialusbmanager.bootstrap.I1LastEvents;
+import com.tb.serialusbmanager.bootstrap.I1PendingRequests;
 import com.tb.serialusbmanager.bootstrap.RuntimectlBootstrapTransport;
 import com.tb.serialusbmanager.runtime.RuntimeConstants;
+import com.tb.serialusbmanager.runtime.RuntimeCtlPresenceGate;
+import com.tb.serialusbmanager.runtime.RuntimeCtlPresenceRunCommand;
 import com.tb.serialusbmanager.runtime.RuntimeLastState;
 import com.tb.serialusbmanager.runtime.RuntimeTransport;
 import com.tb.serialusbmanager.runtime.RuntimeUiNotifier;
@@ -43,6 +47,8 @@ public final class RuntimeUiCoordinator
     private static final String TAG = "RuntimeUiCoord";
     private static final String PREFS = "serialusb_runtime_ui";
     private static final String KEY_SETUP_DEFERRED = "setup_deferred";
+    private static final String KEY_PENDING_BOOTSTRAP_RID = "pending_bootstrap_request_id";
+    private static final String KEY_PENDING_LONG_OP = "pending_long_op";
     private static final long PERIODIC_MS = 20_000L;
     private static final long TRANSPORT_POLL_MS = 400L;
     private static final long BOOTSTRAP_TIMEOUT_MS = 90_000L;
@@ -110,6 +116,7 @@ public final class RuntimeUiCoordinator
     private boolean transportGateCtlInFlight;
     /** User tapped Refresh / Verify / Install — allow periodic ctl status polling. */
     private boolean backgroundCtlEnabled;
+    private boolean initialRuntimeRefreshPosted;
     private @Nullable String pendingLongOpOp;
     private @Nullable String pendingBootstrapRequestId;
     private boolean nativeInstallUiActive;
@@ -124,9 +131,10 @@ public final class RuntimeUiCoordinator
                     if (!resumed) {
                         return;
                     }
+                    syncBackgroundCtlEnabled();
                     if (backgroundCtlEnabled
-                            && !nativeInstallUiActive()
-                            && TermuxRuntimePrerequisites.mayDispatchRuntimeCtl(appContext)) {
+                            && TermuxRuntimePrerequisites.mayInvokeInstalledRuntimeCtl(
+                                    appContext)) {
                         requestStatus();
                     }
                     mainHandler.postDelayed(this, PERIODIC_MS);
@@ -190,6 +198,7 @@ public final class RuntimeUiCoordinator
         TermuxTransportGate.setStateListener(this::onTransportGateChanged);
         TermuxApiPackageGate.setStateListener(this::onApiPackageGateChanged);
         TermuxBuildDepsGate.setStateListener(this::onBuildDepsGateChanged);
+        RuntimeCtlPresenceGate.setStateListener(this::onRuntimeCtlPresenceGateChanged);
         transportGateCtlInFlight = false;
         mainHandler.post(periodicRefresh);
         TermuxRuntimePrerequisites.BlockReason reason =
@@ -207,7 +216,6 @@ public final class RuntimeUiCoordinator
         TermuxTransportGate.prepareRecheckOnResume();
         TermuxTransportGate.requestProbeIfNeeded(appContext);
         if (!TermuxRuntimePrerequisites.backendSetupComplete(appContext)) {
-            transportDispatchOk = false;
             transportMessage = "";
             publish();
             if (!TermuxRuntimePrerequisites.shouldSuppressRunCommandDispatch(appContext)) {
@@ -217,8 +225,79 @@ public final class RuntimeUiCoordinator
             requestBuildDepsProbeAuto();
             return;
         }
+        reconcileAfterBackendSetupComplete();
+        reconcileNativeInstallAfterResume();
         publish();
         maybeOfferFirstLaunchSetup();
+    }
+
+    private void reconcileAfterBackendSetupComplete() {
+        transportMessage = "";
+        if (TermuxRuntimePrerequisites.maySendRunCommandToTermux(appContext)
+                && TermuxTransportGate.isReady()) {
+            transportDispatchOk = true;
+        }
+        if (!TermuxRuntimePrerequisites.mayDispatchRuntimeCtl(appContext)) {
+            return;
+        }
+        if (RuntimeCtlPresenceGate.isPresent()) {
+            scheduleInitialRuntimeRefreshIfNeeded();
+        } else if (!RuntimeCtlPresenceGate.isCheckInFlight()) {
+            dispatchRuntimeCtlPresenceProbe();
+        }
+    }
+
+    private void scheduleInitialRuntimeRefreshIfNeeded() {
+        if (!probeAnswered
+                && !initialRuntimeRefreshPosted
+                && TermuxRuntimePrerequisites.mayInvokeInstalledRuntimeCtl(appContext)) {
+            initialRuntimeRefreshPosted = true;
+            mainHandler.post(this::refreshAll);
+        }
+    }
+
+    private void onRuntimeCtlPresenceGateChanged() {
+        if (!resumed) {
+            return;
+        }
+        if (RuntimeCtlPresenceGate.isPresent()) {
+            scheduleInitialRuntimeRefreshIfNeeded();
+        } else if (RuntimeCtlPresenceGate.isAbsent()) {
+            noteRuntimeAbsentOnDevice();
+        }
+        publish();
+    }
+
+    private void noteRuntimeAbsentOnDevice() {
+        probeAnswered = true;
+        probeModel = RuntimeProbeModel.empty();
+        transportMessage = "";
+    }
+
+    private void requestRuntimeCtlPresenceProbeAuto() {
+        if (!TermuxRuntimePrerequisites.mayDispatchRuntimeCtl(appContext)) {
+            return;
+        }
+        if (RuntimeCtlPresenceGate.isPresent()
+                || RuntimeCtlPresenceGate.isCheckInFlight()) {
+            return;
+        }
+        dispatchRuntimeCtlPresenceProbe();
+    }
+
+    private void dispatchRuntimeCtlPresenceProbe() {
+        if (!TermuxRuntimePrerequisites.mayDispatchRuntimeCtl(appContext)) {
+            return;
+        }
+        RuntimeCtlPresenceGate.markCheckDispatched();
+        String rid = UUID.randomUUID().toString();
+        pendingRequestKind = RuntimeConstants.KIND_RUNTIME_CTL_PRESENCE;
+        if (!RuntimeCtlPresenceRunCommand.dispatchProbe(appContext, rid)) {
+            RuntimeCtlPresenceGate.onProbeInconclusive();
+        } else {
+            mainHandler.removeCallbacks(transportPoll);
+            mainHandler.post(transportPoll);
+        }
     }
 
     private void onTransportGateChanged() {
@@ -226,7 +305,10 @@ public final class RuntimeUiCoordinator
             return;
         }
         if (TermuxTransportGate.isReady()) {
+            transportDispatchOk = true;
+            transportMessage = "";
             if (TermuxRuntimePrerequisites.backendSetupComplete(appContext)) {
+                reconcileAfterBackendSetupComplete();
                 publish();
                 maybeOfferFirstLaunchSetup();
             } else {
@@ -249,12 +331,18 @@ public final class RuntimeUiCoordinator
         if (TermuxApiPackageGate.isInstalled()) {
             requestBuildDepsProbeAuto();
         }
+        if (TermuxRuntimePrerequisites.backendSetupComplete(appContext)) {
+            reconcileAfterBackendSetupComplete();
+        }
         publish();
     }
 
     private void onBuildDepsGateChanged() {
         if (!resumed) {
             return;
+        }
+        if (TermuxRuntimePrerequisites.backendSetupComplete(appContext)) {
+            reconcileAfterBackendSetupComplete();
         }
         publish();
     }
@@ -495,6 +583,7 @@ public final class RuntimeUiCoordinator
         TermuxTransportGate.setStateListener(null);
         TermuxApiPackageGate.setStateListener(null);
         TermuxBuildDepsGate.setStateListener(null);
+        RuntimeCtlPresenceGate.setStateListener(null);
         mainHandler.removeCallbacks(periodicRefresh);
         mainHandler.removeCallbacks(transportPoll);
         mainHandler.removeCallbacks(longOpPoll);
@@ -506,13 +595,36 @@ public final class RuntimeUiCoordinator
             publish();
             return;
         }
-        backgroundCtlEnabled = true;
-        requestProbe();
-        requestStatus();
-        queryOperationRecord();
+        initialRuntimeRefreshPosted = true;
+        if (!RuntimeCtlPresenceGate.isPresent()) {
+            if (RuntimeCtlPresenceGate.isAbsent()) {
+                noteRuntimeAbsentOnDevice();
+                publish();
+                return;
+            }
+            requestRuntimeCtlPresenceProbeAuto();
+            publish();
+            return;
+        }
+        if (!probeAnswered || !probeModel.installationValid) {
+            requestProbe();
+        } else {
+            requestStatus();
+            queryOperationRecord();
+        }
+        publish();
     }
 
     public void requestProbe() {
+        if (!TermuxRuntimePrerequisites.mayInvokeInstalledRuntimeCtl(appContext)) {
+            if (RuntimeCtlPresenceGate.isAbsent()) {
+                noteRuntimeAbsentOnDevice();
+                publish();
+            } else if (!RuntimeCtlPresenceGate.isCheckInFlight()) {
+                requestRuntimeCtlPresenceProbeAuto();
+            }
+            return;
+        }
         dispatchShort("probe", RuntimeConstants.KIND_RUNTIME_RESULT, false);
     }
 
@@ -541,7 +653,6 @@ public final class RuntimeUiCoordinator
     }
 
     public void requestVerify() {
-        backgroundCtlEnabled = true;
         dispatchShort("verify", RuntimeConstants.KIND_RUNTIME_RESULT);
     }
 
@@ -633,9 +744,8 @@ public final class RuntimeUiCoordinator
 
     @Override
     public void onBootstrapFinished(String requestId, boolean ok, @Nullable String errorCode) {
-        if (!resumed
-                || pendingBootstrapRequestId == null
-                || !pendingBootstrapRequestId.equals(requestId)) {
+        if (pendingBootstrapRequestId == null
+                || !pendingBootstrapRequestId.equalsIgnoreCase(requestId)) {
             return;
         }
         mainHandler.removeCallbacks(bootstrapTimeoutWatch);
@@ -648,6 +758,7 @@ public final class RuntimeUiCoordinator
             abortNativeInstallUi(msg);
             return;
         }
+        RuntimeCtlPresenceGate.markPresent();
         String op = pendingLongOpOp;
         pendingLongOpOp = null;
         if (op == null) {
@@ -661,6 +772,7 @@ public final class RuntimeUiCoordinator
                     appContext.getString(R.string.native_install_progress_running, displayOpLabel(op));
             publish();
         }
+        clearNativeInstallSessionPrefs();
         if (!dispatchLongInternal(op)) {
             if (automatedSetupActive) {
                 finishAutomatedSetupFailure(transportMessage);
@@ -678,8 +790,7 @@ public final class RuntimeUiCoordinator
             return false;
         }
         if (!TermuxRuntimePrerequisites.mayDispatchRuntimeCtl(appContext)) {
-            transportDispatchOk = false;
-            transportMessage = "";
+            transportMessage = appContext.getString(R.string.runtime_backend_not_installed);
             publish();
             return false;
         }
@@ -693,12 +804,71 @@ public final class RuntimeUiCoordinator
         pendingBootstrapRequestId = rid;
         mainHandler.removeCallbacks(bootstrapTimeoutWatch);
         mainHandler.postDelayed(bootstrapTimeoutWatch, BOOTSTRAP_TIMEOUT_MS);
+        persistNativeInstallSession();
         if (!RuntimectlBootstrapTransport.ensureBootstrapB1(appContext, rid, "gui-" + op)) {
             abortNativeInstallUi(
                     appContext.getString(R.string.native_install_bootstrap_dispatch_failed));
             return false;
         }
         return true;
+    }
+
+    private void persistNativeInstallSession() {
+        appContext
+                .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_PENDING_BOOTSTRAP_RID, pendingBootstrapRequestId)
+                .putString(KEY_PENDING_LONG_OP, pendingLongOpOp)
+                .apply();
+    }
+
+    private void clearNativeInstallSessionPrefs() {
+        appContext
+                .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .remove(KEY_PENDING_BOOTSTRAP_RID)
+                .remove(KEY_PENDING_LONG_OP)
+                .apply();
+    }
+
+    private void restoreNativeInstallSessionFromPrefs() {
+        if (pendingBootstrapRequestId != null) {
+            return;
+        }
+        SharedPreferences prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String rid = prefs.getString(KEY_PENDING_BOOTSTRAP_RID, null);
+        String op = prefs.getString(KEY_PENDING_LONG_OP, null);
+        if (rid == null || op == null || rid.isEmpty() || op.isEmpty()) {
+            return;
+        }
+        pendingBootstrapRequestId = rid;
+        pendingLongOpOp = op;
+        nativeInstallUiActive = true;
+    }
+
+    private void reconcileNativeInstallAfterResume() {
+        restoreNativeInstallSessionFromPrefs();
+        I1BootstrapNotifier.flushPending();
+        if (pendingBootstrapRequestId == null || pendingLongOpOp == null) {
+            return;
+        }
+        if (I1PendingRequests.matchesPending(pendingBootstrapRequestId)) {
+            mainHandler.removeCallbacks(bootstrapTimeoutWatch);
+            mainHandler.postDelayed(bootstrapTimeoutWatch, BOOTSTRAP_TIMEOUT_MS);
+            return;
+        }
+        I1LastEvents.BootstrapResult completed =
+                I1LastEvents.consumeBootstrap(pendingBootstrapRequestId);
+        if (completed != null) {
+            onBootstrapFinished(completed.requestId, completed.ok, completed.errorCode);
+            return;
+        }
+        if (longOpInFlight) {
+            startLongOpPolling();
+            return;
+        }
+        mainHandler.removeCallbacks(bootstrapTimeoutWatch);
+        mainHandler.postDelayed(bootstrapTimeoutWatch, BOOTSTRAP_TIMEOUT_MS);
     }
 
     private static String displayOpLabel(String op) {
@@ -716,6 +886,7 @@ public final class RuntimeUiCoordinator
         pendingBootstrapRequestId = null;
         nativeInstallUiActive = false;
         longOpInFlight = false;
+        clearNativeInstallSessionPrefs();
         stopLongOpPolling();
         mainHandler.removeCallbacks(bootstrapTimeoutWatch);
         if (automatedSetupActive) {
@@ -738,6 +909,7 @@ public final class RuntimeUiCoordinator
         longOpInFlight = false;
         pendingLongOpOp = null;
         pendingBootstrapRequestId = null;
+        clearNativeInstallSessionPrefs();
         stopLongOpPolling();
         mainHandler.removeCallbacks(bootstrapTimeoutWatch);
         if (automatedSetupActive) {
@@ -749,6 +921,7 @@ public final class RuntimeUiCoordinator
             return;
         }
         if (success) {
+            RuntimeCtlPresenceGate.markPresent();
             transportMessage = "";
             provisionSummary = appContext.getString(R.string.native_install_progress_succeeded);
         } else {
@@ -768,6 +941,18 @@ public final class RuntimeUiCoordinator
                 || pendingLongOpOp != null;
     }
 
+    private boolean ctlSuppressedForUserWork() {
+        return nativeInstallUiActive()
+                || TermuxApiPackageGate.isInstallInFlight()
+                || TermuxBuildDepsGate.isInstallInFlight();
+    }
+
+    /** Periodic status polling only after a valid runtime install and no setup work in flight. */
+    private void syncBackgroundCtlEnabled() {
+        backgroundCtlEnabled =
+                probeAnswered && probeModel.installationValid && !ctlSuppressedForUserWork();
+    }
+
     private void startLongOpPolling() {
         mainHandler.removeCallbacks(longOpPoll);
         mainHandler.postDelayed(longOpPoll, 2500L);
@@ -778,7 +963,6 @@ public final class RuntimeUiCoordinator
     }
 
     public void requestStartManager() {
-        backgroundCtlEnabled = true;
         dispatchShort("start_manager", RuntimeConstants.KIND_RUNTIME_RESULT);
     }
 
@@ -806,9 +990,8 @@ public final class RuntimeUiCoordinator
         boolean allowed =
                 forTransportGateOnly
                         ? !TermuxRuntimePrerequisites.shouldSuppressRunCommandDispatch(appContext)
-                        : TermuxRuntimePrerequisites.mayDispatchRuntimeCtl(appContext);
+                        : TermuxRuntimePrerequisites.mayInvokeInstalledRuntimeCtl(appContext);
         if (!allowed) {
-            transportDispatchOk = false;
             transportMessage = "";
             publish();
             return;
@@ -822,7 +1005,11 @@ public final class RuntimeUiCoordinator
             if (forTransportGateOnly) {
                 transportGateCtlInFlight = false;
             }
-            transportMessage = "Termux RUN_COMMAND unavailable";
+            if (!RuntimeCtlPresenceGate.isPresent()) {
+                transportMessage = "";
+            } else {
+                transportMessage = "Termux RUN_COMMAND unavailable";
+            }
             publish();
         } else {
             transportMessage = "";
@@ -877,9 +1064,17 @@ public final class RuntimeUiCoordinator
                     TermuxBuildDepsGate.onProbeInconclusive();
                 }
                 provisionSummary = "";
+            } else if (RuntimeConstants.KIND_RUNTIME_CTL_PRESENCE.equals(pendingRequestKind)) {
+                RuntimeCtlPresenceGate.onProbeInconclusive();
             }
             if (transportMessage == null || transportMessage.isEmpty()) {
                 transportMessage = "Status request timeout (transport unknown)";
+            }
+            if (!longOpInFlight
+                    && !nativeInstallUiActive()
+                    && (RuntimeConstants.KIND_RUNTIME_RESULT.equals(pendingRequestKind)
+                            || RuntimeConstants.KIND_MANAGER_STATUS.equals(pendingRequestKind))) {
+                probeAnswered = true;
             }
             publish();
             return;
@@ -902,6 +1097,10 @@ public final class RuntimeUiCoordinator
         }
         if (RuntimeConstants.KIND_TERMUX_BUILD_DEPS_STATUS.equals(snapshot.kind)) {
             handleBuildDepsStatusSnapshot(snapshot);
+            return;
+        }
+        if (RuntimeConstants.KIND_RUNTIME_CTL_PRESENCE.equals(snapshot.kind)) {
+            handleRuntimeCtlPresenceSnapshot(snapshot);
             return;
         }
         if (!TermuxTransportGate.isReady() && snapshot.ok) {
@@ -933,12 +1132,6 @@ public final class RuntimeUiCoordinator
                     if (installLongOpResult) {
                         completeNativeInstallUi(true, null);
                         requestProbe();
-                    } else if (result.optJSONObject("availability") == null
-                            && !result.has("probe")
-                            && !nativeInstallUiActive()
-                            && TermuxRuntimePrerequisites.mayDispatchRuntimeCtl(appContext)) {
-                        requestProbe();
-                        requestStatus();
                     }
                 } else {
                     if (installLongOpResult) {
@@ -947,8 +1140,11 @@ public final class RuntimeUiCoordinator
                                 snapshot.errorCode != null
                                         ? snapshot.errorCode
                                         : appContext.getString(R.string.native_install_failed));
-                    } else if (snapshot.errorCode != null) {
-                        transportMessage = snapshot.errorCode;
+                    } else {
+                        probeAnswered = true;
+                        if (snapshot.errorCode != null) {
+                            transportMessage = snapshot.errorCode;
+                        }
                     }
                 }
             } else if (RuntimeConstants.KIND_OPERATION_RECORD.equals(snapshot.kind)
@@ -984,6 +1180,29 @@ public final class RuntimeUiCoordinator
             }
         } catch (JSONException e) {
             Log.w(TAG, "parse snapshot", e);
+        }
+        publish();
+    }
+
+    private void handleRuntimeCtlPresenceSnapshot(RuntimeLastState.Snapshot snapshot) {
+        boolean present = false;
+        if (snapshot.ok && snapshot.resultJson != null) {
+            try {
+                JSONObject result = new JSONObject(snapshot.resultJson);
+                present = result.optBoolean("present", false);
+            } catch (JSONException e) {
+                Log.w(TAG, "runtime_ctl_presence parse", e);
+            }
+        }
+        if (snapshot.ok) {
+            RuntimeCtlPresenceGate.onProbeResult(present);
+            if (present) {
+                scheduleInitialRuntimeRefreshIfNeeded();
+            } else {
+                noteRuntimeAbsentOnDevice();
+            }
+        } else {
+            RuntimeCtlPresenceGate.onProbeInconclusive();
         }
         publish();
     }
@@ -1153,14 +1372,26 @@ public final class RuntimeUiCoordinator
         return sb.toString();
     }
 
+    private boolean transportOkForInstallUi() {
+        if (!TermuxRuntimePrerequisites.maySendRunCommandToTermux(appContext)) {
+            return false;
+        }
+        if (!TermuxRuntimePrerequisites.backendSetupComplete(appContext)) {
+            return true;
+        }
+        return TermuxTransportGate.isReady();
+    }
+
     private void publish() {
+        syncBackgroundCtlEnabled();
+        boolean transportOk = transportOkForInstallUi();
         RuntimeControlPolicy.InstallUiState install =
                 RuntimeControlPolicy.installState(
-                        transportDispatchOk,
+                        transportOk,
                         probeAnswered,
                         probeModel.installationValid,
                         probeModel.manifestPresent);
-        if (!transportDispatchOk) {
+        if (!transportOk) {
             install = RuntimeControlPolicy.InstallUiState.TRANSPORT_UNAVAILABLE;
         }
         RuntimeUiState state =

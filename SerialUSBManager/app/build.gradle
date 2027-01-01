@@ -87,16 +87,20 @@ tasks.register('syncI1Assets') {
         def provPyFile = file("${i1ScriptsDir}/serialusb/runtime_i3_provision.py")
         def mainPyBytes = mainPyFile.bytes
         def provPyBytes = provPyFile.bytes
+        def pinJsonBytes = i1RuntimeSourcePin.bytes
         def mainPySha = sha256HexForBytes(mainPyBytes)
         def provPySha = sha256HexForBytes(provPyBytes)
+        def pinJsonSha = sha256HexForBytes(pinJsonBytes)
         def installer = i1BootstrapTemplate.getText('UTF-8')
                 .replace('@@I1_BOOTSTRAP_VERSION@@', i1BootstrapVersion)
                 .replace('@@EXPECTED_CTL_SHA256@@', ctlSha)
                 .replace('@@EXPECTED_MAIN_PY_SHA256@@', mainPySha)
                 .replace('@@EXPECTED_PROVISION_PY_SHA256@@', provPySha)
+                .replace('@@EXPECTED_PIN_JSON_SHA256@@', pinJsonSha)
                 .replace('@@I1_CTL_B64_BODY@@', ctlB64)
                 .replace('@@I1_MAIN_PY_B64_BODY@@', mainPyBytes.encodeBase64().toString())
                 .replace('@@I1_PROVISION_PY_B64_BODY@@', provPyBytes.encodeBase64().toString())
+                .replace('@@I1_PIN_JSON_B64_BODY@@', pinJsonBytes.encodeBase64().toString())
         def installerSha = sha256HexForBytes(installer.getBytes('UTF-8'))
 
         i1AssetsDir.mkdirs()

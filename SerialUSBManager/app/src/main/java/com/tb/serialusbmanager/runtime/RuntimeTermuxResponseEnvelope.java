@@ -50,7 +50,8 @@ public final class RuntimeTermuxResponseEnvelope {
                 || RuntimeConstants.KIND_OPERATION_RECORD.equals(kind)
                 || RuntimeConstants.KIND_TRANSPORT_PING.equals(kind)
                 || RuntimeConstants.KIND_TERMUX_API_PKG_STATUS.equals(kind)
-                || RuntimeConstants.KIND_TERMUX_BUILD_DEPS_STATUS.equals(kind);
+                || RuntimeConstants.KIND_TERMUX_BUILD_DEPS_STATUS.equals(kind)
+                || RuntimeConstants.KIND_RUNTIME_CTL_PRESENCE.equals(kind);
     }
 
     public static final class Parsed {

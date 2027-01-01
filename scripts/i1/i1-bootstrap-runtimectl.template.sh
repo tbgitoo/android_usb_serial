@@ -6,6 +6,7 @@ readonly BOOTSTRAP_VERSION="@@I1_BOOTSTRAP_VERSION@@"
 readonly EXPECTED_CTL_SHA256="@@EXPECTED_CTL_SHA256@@"
 readonly EXPECTED_MAIN_PY_SHA256="@@EXPECTED_MAIN_PY_SHA256@@"
 readonly EXPECTED_PROVISION_PY_SHA256="@@EXPECTED_PROVISION_PY_SHA256@@"
+readonly EXPECTED_PIN_JSON_SHA256="@@EXPECTED_PIN_JSON_SHA256@@"
 readonly LIB_DIR="${HOME}/.local/lib/serialusb"
 readonly CTL_PATH="${LIB_DIR}/serialusb-runtimectl"
 readonly I1_ROOT="${HOME}/.android_usb_serial/i1-bootstrap"
@@ -110,6 +111,20 @@ install_embedded_python_bundle() {
     fi
     chmod 755 "$tmp"
     mv -f "$tmp" "$prov_dest"
+
+    local pin_dest="${LIB_DIR}/runtime_source_pin.json"
+    tmp="${pin_dest}.staging.$$"
+    base64 -d >"$tmp" <<'@@I1_PIN_JSON_B64@@'
+@@I1_PIN_JSON_B64_BODY@@
+@@I1_PIN_JSON_B64@@
+    local pin_sha
+    pin_sha="$(sha256_file "$tmp")"
+    if [[ "$pin_sha" != "$EXPECTED_PIN_JSON_SHA256" ]]; then
+        rm -f "$tmp"
+        return 1
+    fi
+    chmod 644 "$tmp"
+    mv -f "$tmp" "$pin_dest"
     return 0
 }
 

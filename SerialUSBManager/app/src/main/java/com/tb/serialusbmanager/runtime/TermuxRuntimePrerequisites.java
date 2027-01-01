@@ -91,9 +91,14 @@ public final class TermuxRuntimePrerequisites {
         return maySendRunCommandToTermux(context) && TermuxTransportGate.isReady();
     }
 
-    /** Safe to invoke {@code serialusb-runtimectl} (all Install-backend steps done). */
+    /** Backend ready for RUN_COMMAND automation (pkg probes, I1 bootstrap, ctl presence check). */
     public static boolean mayDispatchRuntimeCtl(Context context) {
         return canUseRunCommand(context) && backendSetupComplete(context);
+    }
+
+    /** Safe to execute {@code serialusb-runtimectl} on disk (probe/status/verify/long ops after bootstrap). */
+    public static boolean mayInvokeInstalledRuntimeCtl(Context context) {
+        return mayDispatchRuntimeCtl(context) && RuntimeCtlPresenceGate.isPresent();
     }
 
     /**
