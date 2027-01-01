@@ -187,6 +187,31 @@ static void test_P_get_status_candidate(void) {
     free(json);
 }
 
+static void test_R_replug_after_unplug(void) {
+    device_state_init();
+    char *json = NULL;
+    size_t len = 0;
+    read_file(fixture("usb_enumeration_cpx_application_v1.json"), &json, &len);
+    stage1_refresh_ingest_json_for_test(json, len);
+    stage1_refresh_ingest_json_for_test("{\"schema_version\":1,\"devices\":[]}", 35);
+    device_snapshot_t mid;
+    device_state_get_snapshot(&mid);
+    if (mid.count != 1 || mid.rows[0].state != DS_DISCONNECTED) {
+        test_fail("R_replug_mid", "expected disconnected");
+        free(json);
+        return;
+    }
+    stage1_refresh_ingest_json_for_test(json, len);
+    device_snapshot_t s;
+    device_state_get_snapshot(&s);
+    if (s.count == 1 && s.rows[0].state == DS_CANDIDATE) {
+        test_pass("R_replug_after_unplug");
+    } else {
+        test_fail("R_replug_after_unplug", "expected candidate after replug");
+    }
+    free(json);
+}
+
 static void test_Q_list_ports_empty(void) {
     char out[512];
     int n = ipc_format_list_ports_ok(out, sizeof(out), "q", 0, NULL, NULL);
@@ -215,6 +240,7 @@ int main(int argc, char **argv) {
     test_L_preserve_on_bad();
     test_M_appear();
     test_N_disappear();
+    test_R_replug_after_unplug();
     test_P_get_status_candidate();
     test_Q_list_ports_empty();
 

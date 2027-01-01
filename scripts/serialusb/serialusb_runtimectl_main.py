@@ -188,10 +188,10 @@ def fetch_manager_status():
     ping, e1 = ipc_call("PING", {})
     if e1:
         return False, e1
-    gs, e2 = ipc_call("GET_STATUS", {})
+    gs, e2 = ipc_call("GET_STATUS", {}, timeout=20.0)
     if e2:
         return False, e2
-    lp, e3 = ipc_call("LIST_PORTS", {"provision": False})
+    lp, e3 = ipc_call("LIST_PORTS", {"provision": False}, timeout=20.0)
     if e3:
         return False, e3
     return True, {"ping": ping, "get_status": gs, "list_ports": lp}

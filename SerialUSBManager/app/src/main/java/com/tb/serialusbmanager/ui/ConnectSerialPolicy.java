@@ -8,9 +8,22 @@ public final class ConnectSerialPolicy {
     private ConnectSerialPolicy() {
     }
 
+    private static boolean rowLooksPhysicallyAbsent(@Nullable ManagerStatusIndex.DeviceRow row) {
+        if (row == null) {
+            return false;
+        }
+        if ("disconnected".equals(row.state)) {
+            return true;
+        }
+        return "usb_unplugged".equals(row.lastError);
+    }
+
     public static boolean isExportablePtyConnected(
             boolean managerReachable, @Nullable ManagerStatusIndex.DeviceRow row, long nowMs) {
         if (!managerReachable || row == null) {
+            return false;
+        }
+        if (rowLooksPhysicallyAbsent(row)) {
             return false;
         }
         if (SerialStatusFormatter.isRowStale(row.updatedAt, nowMs) || "stale".equals(row.state)) {
@@ -85,6 +98,9 @@ public final class ConnectSerialPolicy {
     /** Manager reports {@code pty_active} with a PTY path (exportable {@code ports[]} not required). */
     public static boolean hasActivePtySession(@Nullable ManagerStatusIndex.DeviceRow row) {
         if (row == null || !"pty_active".equals(row.state)) {
+            return false;
+        }
+        if (rowLooksPhysicallyAbsent(row)) {
             return false;
         }
         String pty = row.ptyPath;

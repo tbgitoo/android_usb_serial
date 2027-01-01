@@ -430,13 +430,28 @@ int device_state_apply_classification(const enumeration_classification_t *classi
         } else if (idx < 0) {
             upsert_row(c, DS_CANDIDATE);
         } else if (g_rows[idx].state == DS_PTY_ACTIVE) {
-            if (row_port_is_exportable(&g_rows[idx])) {
-                format_vid_pid(c->device.vendor_id, g_rows[idx].vid, sizeof(g_rows[idx].vid));
-                format_vid_pid(c->device.product_id, g_rows[idx].pid, sizeof(g_rows[idx].pid));
-                g_rows[idx].disconnected_at = 0;
-            } else {
+            if (g_rows[idx].usb_absent_latched) {
+                if (g_rows[idx].registration_id[0] != '\0') {
+                    bridge_registry_on_usb_unplug(g_rows[idx].usb_path);
+                }
                 upsert_row(c, DS_CANDIDATE);
+                g_rows[idx].usb_absent_latched = 0;
+            } else {
+                int live = row_port_is_exportable(&g_rows[idx]) && pty_usable(g_rows[idx].pty_path);
+                if (live) {
+                    format_vid_pid(c->device.vendor_id, g_rows[idx].vid, sizeof(g_rows[idx].vid));
+                    format_vid_pid(c->device.product_id, g_rows[idx].pid, sizeof(g_rows[idx].pid));
+                    g_rows[idx].disconnected_at = 0;
+                } else {
+                    if (g_rows[idx].registration_id[0] != '\0') {
+                        bridge_registry_on_usb_unplug(g_rows[idx].usb_path);
+                    }
+                    upsert_row(c, DS_CANDIDATE);
+                }
             }
+        } else if (g_rows[idx].state == DS_DISCONNECTED) {
+            g_rows[idx].usb_absent_latched = 0;
+            upsert_row(c, DS_CANDIDATE);
         } else if (g_rows[idx].state == DS_STALE) {
             upsert_row(c, DS_CANDIDATE);
         } else if (provision_in_flight_state(g_rows[idx].state)) {
@@ -462,6 +477,9 @@ int device_state_apply_classification(const enumeration_classification_t *classi
                 found = 1;
                 break;
             }
+        }
+        if (!found) {
+            g_rows[i].usb_absent_latched = 1;
         }
         if (!found && g_rows[i].state != DS_DISCONNECTED) {
             if (g_rows[i].state == DS_PTY_ACTIVE || g_rows[i].state == DS_STALE ||

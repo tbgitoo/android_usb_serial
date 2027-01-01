@@ -3,6 +3,8 @@ package com.tb.serialusbmanager.ui;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import java.time.Instant;
+
 import org.junit.Test;
 
 public class ConnectSerialPolicyTest {
@@ -10,6 +12,7 @@ public class ConnectSerialPolicyTest {
     @Test
     public void exportableRequiresPortInfo() {
         long now = System.currentTimeMillis();
+        String fresh = Instant.now().toString();
         ManagerStatusIndex.PortInfo pi =
                 new ManagerStatusIndex.PortInfo(42, "/dev/pts/1");
         ManagerStatusIndex.DeviceRow row =
@@ -18,7 +21,7 @@ public class ConnectSerialPolicyTest {
                         "pty_active",
                         "/dev/pts/1",
                         "reg-1",
-                        "2026-01-01T12:00:00Z",
+                        fresh,
                         "",
                         pi);
         assertTrue(ConnectSerialPolicy.isExportablePtyConnected(true, row, now));
@@ -28,7 +31,7 @@ public class ConnectSerialPolicyTest {
                         "pty_active",
                         "/dev/pts/1",
                         "reg-1",
-                        "2026-01-01T12:00:00Z",
+                        fresh,
                         "",
                         null);
         assertFalse(ConnectSerialPolicy.isExportablePtyConnected(true, noPort, now));
@@ -42,6 +45,24 @@ public class ConnectSerialPolicyTest {
         assertFalse(
                 ConnectSerialPolicy.connectSerialUiEnabled(
                         RuntimeControlPolicy.InstallUiState.VALID, true, true, true));
+    }
+
+    @Test
+    public void notConnectedAfterUsbUnpluggedMarker() {
+        long now = System.currentTimeMillis();
+        ManagerStatusIndex.PortInfo pi =
+                new ManagerStatusIndex.PortInfo(1, "/dev/pts/1");
+        ManagerStatusIndex.DeviceRow staleActive =
+                new ManagerStatusIndex.DeviceRow(
+                        "/dev/bus/usb/001/002",
+                        "pty_active",
+                        "/dev/pts/1",
+                        "reg-1",
+                        Instant.now().toString(),
+                        "usb_unplugged",
+                        pi);
+        assertFalse(ConnectSerialPolicy.isExportablePtyConnected(true, staleActive, now));
+        assertFalse(ConnectSerialPolicy.hasActivePtySession(staleActive));
     }
 
     @Test

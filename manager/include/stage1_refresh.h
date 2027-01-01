@@ -18,6 +18,9 @@ int stage1_refresh_in_progress(void);
 /** Request a refresh soon (e.g. LIST_PORTS provision=true Stage 1 kick). */
 void stage1_refresh_kick(void);
 
+/** Start refresh if idle, then wait until serialusb-list finishes (GET_STATUS snapshot freshness). */
+void stage1_refresh_drain_before_snapshot(void);
+
 int stage1_refresh_ingest_json_for_test(const char *json, size_t len);
 
 /** Kill in-flight serialusb-list and reap (graceful manager exit). */

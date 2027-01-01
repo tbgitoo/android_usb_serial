@@ -95,6 +95,9 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
                         return;
                     }
                     refreshEnumeration();
+                    if (runtimeCoordinator != null) {
+                        runtimeCoordinator.onUsbHostBroadcast(action);
+                    }
                 }
             };
 

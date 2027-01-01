@@ -63,6 +63,9 @@ public final class RuntimeUiCoordinator
     /** After USB topology change, poll until manager Stage-1 lists each {@code usb_path}. */
     private static final long USB_INGEST_STATUS_POLL_MS = 300L;
     private static final int USB_INGEST_STATUS_POLL_MAX = 20;
+    /** ATTACHED/DETACHED even when UsbManager path set is unchanged (I5-8). */
+    private static final long USB_HOST_STATUS_BURST_MS = 250L;
+    private static final int USB_HOST_STATUS_BURST_MAX = 12;
     private static final long CONNECT_STATUS_POLL_MS = 600L;
     private static final int CONNECT_STATUS_POLL_MAX = 200;
     private static final long DISCONNECT_STATUS_POLL_MS = 400L;
@@ -173,6 +176,7 @@ public final class RuntimeUiCoordinator
     private int disconnectStatusPollCount;
     private @Nullable Set<String> usbPathsAwaitingManagerRecord;
     private int usbIngestPollCount;
+    private int usbHostStatusBurstRemaining;
     /** Termux USB grant may survive user Disconnect until physical unplug (APK hint only). */
     private final HashSet<String> termuxAuthLikelyUntilUnplug = new HashSet<>();
     private final Runnable connectStatusPoll =
@@ -271,6 +275,20 @@ public final class RuntimeUiCoordinator
                     dispatchManagerStatusIfRuntimeReady();
                     if (usbPathsAwaitingManagerRecord != null && ownsForegroundUi()) {
                         mainHandler.postDelayed(this, USB_INGEST_STATUS_POLL_MS);
+                    }
+                }
+            };
+    private final Runnable usbHostStatusBurstPoll =
+            new Runnable() {
+                @Override
+                public void run() {
+                    if (!ownsForegroundUi() || usbHostStatusBurstRemaining <= 0) {
+                        return;
+                    }
+                    dispatchManagerStatusIfRuntimeReady();
+                    usbHostStatusBurstRemaining--;
+                    if (usbHostStatusBurstRemaining > 0 && ownsForegroundUi()) {
+                        mainHandler.postDelayed(this, USB_HOST_STATUS_BURST_MS);
                     }
                 }
             };
@@ -1021,6 +1039,23 @@ public final class RuntimeUiCoordinator
     }
 
     /**
+     * USB ATTACHED/DETACHED broadcast (path set may be unchanged when enumeration lags or bus path
+     * is reused on replug). Always kick ctl {@code status} + short burst polls (I5-8).
+     */
+    public void onUsbHostBroadcast(@Nullable String action) {
+        if (!ownsForegroundUi()) {
+            return;
+        }
+        clearPendingConnect();
+        clearPendingDisconnect();
+        mainHandler.removeCallbacks(usbHostStatusBurstPoll);
+        usbHostStatusBurstRemaining = USB_HOST_STATUS_BURST_MAX;
+        dispatchManagerStatusIfRuntimeReady();
+        mainHandler.postDelayed(usbHostStatusBurstPoll, USB_HOST_STATUS_BURST_MS);
+        scheduleStatusOnForegroundUsbEvent();
+    }
+
+    /**
      * USB enumeration changed while foreground: ctl {@code status} (kicks manager Stage-1 via
      * GET_STATUS) and poll until each path has a manager device row.
      */
@@ -1037,10 +1072,13 @@ public final class RuntimeUiCoordinator
             return;
         }
         termuxAuthLikelyUntilUnplug.retainAll(usbPaths);
+        clearPendingConnect();
+        clearPendingDisconnect();
         usbPathsAwaitingManagerRecord = new HashSet<>(usbPaths);
         usbIngestPollCount = 0;
         mainHandler.removeCallbacks(usbIngestStatusPoll);
         scheduleStatusOnForegroundUsbEvent();
+        dispatchManagerStatusIfRuntimeReady();
         mainHandler.postDelayed(usbIngestStatusPoll, USB_INGEST_STATUS_POLL_MS);
     }
 

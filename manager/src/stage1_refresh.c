@@ -224,6 +224,20 @@ int stage1_refresh_in_progress(void) {
     return g_child_pid > 0;
 }
 
+void stage1_refresh_drain_before_snapshot(void) {
+    if (getenv("ANDROID_USB_SERIAL_DISABLE_REFRESH") != NULL) {
+        return;
+    }
+    stage1_refresh_kick();
+    for (int i = 0; i < STAGE1_EXEC_TIMEOUT_SEC * 200; i++) {
+        poll_child();
+        if (g_child_pid <= 0) {
+            return;
+        }
+        usleep(5000);
+    }
+}
+
 static void kill_refresh_group(void) {
     if (g_child_pid <= 0) {
         return;

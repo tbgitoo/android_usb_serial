@@ -345,8 +345,9 @@ int ipc_format_get_status_snapshot(char *buf, size_t buflen, const char *id,
     }
     int pending = device_state_count_pending_summary();
     int active = device_state_count_active_summary();
-    int n = snprintf(buf + off, buflen - (size_t)off, "],\"summary\":{\"active\":%d,\"pending\":%d}}}\n",
-                     active, pending);
+    int n = snprintf(buf + off, buflen - (size_t)off,
+                     "],\"summary\":{\"active\":%d,\"pending\":%d,\"refresh_generation\":%d}}}\n",
+                     active, pending, snap->refresh_generation);
     if (n < 0 || (size_t)(off + n) >= buflen) {
         return -1;
     }
@@ -385,8 +386,8 @@ int ipc_dispatch_client_request(const ipc_request_t *req, char *out_buf, size_t 
         return ipc_format_ping_ok(out_buf, out_buflen, req->id, uptime);
     }
     if (strcmp(req->method, "GET_STATUS") == 0) {
-        /* APK {@code status} / GUI refresh: kick serialusb-list so Stage-1 ingest stays near real time. */
-        stage1_refresh_kick();
+        /* APK {@code status} / GUI refresh: ingest current USB topology before exporting devices[]. */
+        stage1_refresh_drain_before_snapshot();
         device_snapshot_t snap;
         device_state_get_snapshot(&snap);
         const char *filter = (req->has_usb_path && req->usb_path[0] != '\0') ? req->usb_path : NULL;
@@ -432,6 +433,9 @@ int ipc_dispatch_client_request(const ipc_request_t *req, char *out_buf, size_t 
             stage1_refresh_kick();
             provision_request_batch_target(batch, target);
             provision_tick();
+        } else {
+            /* status bundle: match GET_STATUS freshness before exporting ports[]. */
+            stage1_refresh_drain_before_snapshot();
         }
         device_snapshot_t snap;
         device_state_get_snapshot(&snap);

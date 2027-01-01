@@ -96,12 +96,13 @@ public final class ManagerStatusIndex {
                         if (path.isEmpty()) {
                             continue;
                         }
-                        PortInfo pi = ports.get(path);
+                        String state = d.optString("state", "");
+                        PortInfo pi = "pty_active".equals(state) ? ports.get(path) : null;
                         rows.put(
                                 path,
                                 new DeviceRow(
                                         path,
-                                        d.optString("state", ""),
+                                        state,
                                         d.optString("pty_path", ""),
                                         d.optString("registration_id", ""),
                                         d.optString("updated_at", ""),

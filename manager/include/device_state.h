@@ -41,6 +41,8 @@ typedef struct {
     char registered_at[32];
     int bridge_conn_slot;
     time_t socket_lost_at;
+    /** Set when row was absent from last Stage-1 ingest (replug must not keep stale PTY). */
+    int usb_absent_latched;
 } device_row_t;
 
 typedef struct {
