@@ -10,6 +10,7 @@ import com.tb.serialusbmanager.runtime.RuntimeConstants;
 import com.tb.serialusbmanager.runtime.RuntimeLastState;
 import com.tb.serialusbmanager.runtime.RuntimeTransport;
 import com.tb.serialusbmanager.runtime.RuntimeUiNotifier;
+import com.tb.serialusbmanager.runtime.TermuxRuntimePrerequisites;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -79,7 +80,9 @@ public final class RuntimeUiCoordinator implements RuntimeUiNotifier.Listener {
                     if (!resumed) {
                         return;
                     }
-                    requestStatus();
+                    if (TermuxRuntimePrerequisites.canUseRunCommand(appContext)) {
+                        requestStatus();
+                    }
                     mainHandler.postDelayed(this, PERIODIC_MS);
                 }
             };
@@ -105,6 +108,13 @@ public final class RuntimeUiCoordinator implements RuntimeUiNotifier.Listener {
         resumed = true;
         RuntimeUiNotifier.setListener(this);
         mainHandler.post(periodicRefresh);
+        if (!TermuxRuntimePrerequisites.canUseRunCommand(appContext)) {
+            transportDispatchOk = false;
+            transportMessage = "";
+            publish();
+            maybeOfferFirstLaunchSetup();
+            return;
+        }
         requestProbe();
         queryOperationRecord();
         maybeOfferFirstLaunchSetup();
@@ -152,6 +162,12 @@ public final class RuntimeUiCoordinator implements RuntimeUiNotifier.Listener {
     }
 
     private void dispatchShort(String op, String expectedKind) {
+        if (!TermuxRuntimePrerequisites.canUseRunCommand(appContext)) {
+            transportDispatchOk = false;
+            transportMessage = "";
+            publish();
+            return;
+        }
         String rid = UUID.randomUUID().toString();
         pendingRequestKind = expectedKind;
         transportDispatchOk = RuntimeTransport.dispatchShortCtl(appContext, rid, op);
@@ -166,6 +182,12 @@ public final class RuntimeUiCoordinator implements RuntimeUiNotifier.Listener {
     }
 
     private boolean dispatchLong(String op) {
+        if (!TermuxRuntimePrerequisites.canUseRunCommand(appContext)) {
+            transportDispatchOk = false;
+            transportMessage = "";
+            publish();
+            return false;
+        }
         if (longOpInFlight) {
             return false;
         }
@@ -281,7 +303,12 @@ public final class RuntimeUiCoordinator implements RuntimeUiNotifier.Listener {
         }
         mainHandler.postDelayed(
                 () -> {
-                    if (probeAnswered && !probeModel.installationValid && !probeModel.manifestPresent) {
+                    if (!TermuxRuntimePrerequisites.canUseRunCommand(appContext)) {
+                        return;
+                    }
+                    if (probeAnswered
+                            && !probeModel.installationValid
+                            && !probeModel.manifestPresent) {
                         host.onFirstLaunchInstallOffer();
                     }
                 },

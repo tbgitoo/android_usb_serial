@@ -23,13 +23,14 @@
     <string name="runtime_install_invalid">Installation: invalid (repair)</string>
     <string name="runtime_install_unknown">Installation: checking…</string>
     <string name="runtime_transport_unavailable">Termux / RUN_COMMAND unavailable</string>
+    <string name="runtime_backend_not_installed">Backend: optional (not configured)</string>
     <string name="runtime_manager_up">Manager: reachable (PING)</string>
     <string name="runtime_manager_stopped">Manager: stopped</string>
     <string name="runtime_manager_unknown">Manager: unknown</string>
     <string name="runtime_summary_counts">Active: %1$d  Pending: %2$d</string>
     <string name="runtime_provision_none">Provisioning: idle</string>
 
-    <string name="action_status">Status</string>
+    <string name="action_install_backend">Install backend</string>
     <string name="action_verify">Verify</string>
     <string name="action_install">Install</string>
     <string name="action_repair">Repair</string>
@@ -59,4 +60,16 @@
     <string name="first_launch_install">Install</string>
     <string name="first_launch_later">Later</string>
     <string name="duplicate_op_toast">Provisioning already in progress</string>
+
+    <string name="backend_setup_title">Optional USB backend</string>
+    <string name="backend_setup_intro_optional">The backend is optional — USB descriptors in this app work without it.\n\nWith the backend installed, serial-capable USB devices can expose serial ports in Termux, similar to desktop systems (Windows, macOS, Linux). You get manager status, bridge PTYs, and one-tap provisioning here.</string>
+    <string name="backend_setup_step_fdroid">Next: install the F-Droid app (the store). A browser page opens so you can download the F-Droid installer. Return here afterward.</string>
+    <string name="backend_setup_step_termux">Next: install Termux from F-Droid (opens in its own window). When finished, open Recents and tap SerialUSBManager — avoid Back through an old browser page.</string>
+    <string name="backend_setup_message_run_command">Next: grant SerialUSBManager the Run Command permission (in Termux: allow external apps; in Android: this app’s App info → additional permissions). Then use Install to provision the native USB runtime.</string>
+    <string name="backend_setup_install_fdroid">Get F-Droid</string>
+    <string name="backend_setup_install_termux_fdroid">Install Termux (F-Droid)</string>
+    <string name="backend_setup_fdroid_open_failed">Could not open Termux in F-Droid. Open F-Droid manually and search for Termux.</string>
+    <string name="backend_setup_chooser_title">Open link</string>
+    <string name="backend_setup_return_hint">F-Droid opens in a separate window. Switch back with Recents — do not rely on Back through browser pages.</string>
+    <string name="backend_setup_open_app_settings">Open app settings</string>
 </resources>

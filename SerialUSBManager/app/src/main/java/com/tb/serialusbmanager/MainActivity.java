@@ -26,6 +26,9 @@ import androidx.core.view.WindowInsetsCompat;
 
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.button.MaterialButton;
+import com.tb.serialusbmanager.runtime.TermuxRuntimePrerequisites;
+import com.tb.serialusbmanager.ui.BackendSetupDialogs;
+import com.tb.serialusbmanager.ui.ExternalAppLaunch;
 import com.tb.serialusbmanager.ui.ManagerStatusIndex;
 import com.tb.serialusbmanager.ui.RuntimeControlPolicy;
 import com.tb.serialusbmanager.ui.RuntimeUiCoordinator;
@@ -50,6 +53,8 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
     private TextView runtimeSummaryView;
     private TextView runtimeProvisionView;
     private TextView runtimeTransportErrorView;
+    private MaterialButton buttonInstallBackend;
+    private MaterialButton buttonVerify;
     private MaterialButton buttonInstall;
     private MaterialButton buttonRepair;
     private MaterialButton buttonStartManager;
@@ -95,6 +100,8 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
         runtimeSummaryView = findViewById(R.id.text_runtime_summary);
         runtimeProvisionView = findViewById(R.id.text_runtime_provision);
         runtimeTransportErrorView = findViewById(R.id.text_runtime_transport_error);
+        buttonInstallBackend = findViewById(R.id.button_runtime_install_backend);
+        buttonVerify = findViewById(R.id.button_runtime_verify);
         buttonInstall = findViewById(R.id.button_runtime_install);
         buttonRepair = findViewById(R.id.button_runtime_repair);
         buttonStartManager = findViewById(R.id.button_runtime_start_manager);
@@ -107,8 +114,9 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
         MaterialButton copyJsonButton = findViewById(R.id.button_copy_json);
         copyJsonButton.setOnClickListener(v -> copyJsonToClipboard());
 
-        findViewById(R.id.button_runtime_status).setOnClickListener(v -> runtimeCoordinator.requestStatus());
-        findViewById(R.id.button_runtime_verify).setOnClickListener(v -> runtimeCoordinator.requestVerify());
+        buttonInstallBackend.setOnClickListener(
+                v -> BackendSetupDialogs.showInstallBackendPrerequisite(this));
+        buttonVerify.setOnClickListener(v -> runtimeCoordinator.requestVerify());
         buttonInstall.setOnClickListener(v -> confirmInstall());
         buttonRepair.setOnClickListener(v -> confirmRepair());
         buttonStartManager.setOnClickListener(v -> runtimeCoordinator.requestStartManager());
@@ -127,6 +135,10 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
         registerUsbReceiver();
         runtimeCoordinator.onResume();
         refreshEnumeration();
+        if (runtimeUiState != null) {
+            bindRuntimePanel(runtimeUiState);
+        }
+        ExternalAppLaunch.bringHostTaskForward(this);
     }
 
     @Override
@@ -148,6 +160,10 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
         if (runtimeUiState != null && runtimeUiState.probe.installationValid) {
             return;
         }
+        if (!TermuxRuntimePrerequisites.canUseRunCommand(this)) {
+            BackendSetupDialogs.showInstallBackendPrerequisite(this);
+            return;
+        }
         new AlertDialog.Builder(this)
                 .setTitle(R.string.first_launch_setup_title)
                 .setMessage(R.string.first_launch_setup_message)
@@ -157,22 +173,28 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
     }
 
     private void bindRuntimePanel(RuntimeUiCoordinator.RuntimeUiState state) {
-        switch (state.installUi) {
-            case VALID:
-                runtimeInstallView.setText(R.string.runtime_install_valid);
-                break;
-            case MISSING:
-                runtimeInstallView.setText(R.string.runtime_install_missing);
-                break;
-            case INVALID:
-                runtimeInstallView.setText(R.string.runtime_install_invalid);
-                break;
-            case TRANSPORT_UNAVAILABLE:
-                runtimeInstallView.setText(R.string.runtime_transport_unavailable);
-                break;
-            default:
-                runtimeInstallView.setText(R.string.runtime_install_unknown);
-                break;
+        boolean backendPrereq = !TermuxRuntimePrerequisites.canUseRunCommand(this);
+
+        if (backendPrereq) {
+            runtimeInstallView.setText(R.string.runtime_backend_not_installed);
+        } else {
+            switch (state.installUi) {
+                case VALID:
+                    runtimeInstallView.setText(R.string.runtime_install_valid);
+                    break;
+                case MISSING:
+                    runtimeInstallView.setText(R.string.runtime_install_missing);
+                    break;
+                case INVALID:
+                    runtimeInstallView.setText(R.string.runtime_install_invalid);
+                    break;
+                case TRANSPORT_UNAVAILABLE:
+                    runtimeInstallView.setText(R.string.runtime_transport_unavailable);
+                    break;
+                default:
+                    runtimeInstallView.setText(R.string.runtime_install_unknown);
+                    break;
+            }
         }
 
         if (state.installUi == RuntimeControlPolicy.InstallUiState.TRANSPORT_UNAVAILABLE) {
@@ -196,21 +218,33 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
                         ? getString(R.string.runtime_provision_none)
                         : state.provisionSummary);
 
-        if (state.transportMessage != null && !state.transportMessage.isEmpty()) {
+        if (backendPrereq) {
+            runtimeTransportErrorView.setVisibility(View.GONE);
+        } else if (state.transportMessage != null && !state.transportMessage.isEmpty()) {
             runtimeTransportErrorView.setText(state.transportMessage);
             runtimeTransportErrorView.setVisibility(View.VISIBLE);
         } else {
             runtimeTransportErrorView.setVisibility(View.GONE);
         }
 
-        buttonInstall.setVisibility(
-                RuntimeControlPolicy.showInstall(state.installUi) ? View.VISIBLE : View.GONE);
-        buttonRepair.setVisibility(
-                RuntimeControlPolicy.showRepair(state.installUi) ? View.VISIBLE : View.GONE);
-        buttonStartManager.setVisibility(
-                RuntimeControlPolicy.showStartManager(state.installUi, state.probe.managerPingOk)
-                        ? View.VISIBLE
-                        : View.GONE);
+        if (backendPrereq) {
+            buttonInstallBackend.setVisibility(View.VISIBLE);
+            buttonVerify.setVisibility(View.GONE);
+            buttonInstall.setVisibility(View.GONE);
+            buttonRepair.setVisibility(View.GONE);
+            buttonStartManager.setVisibility(View.GONE);
+        } else {
+            buttonInstallBackend.setVisibility(View.GONE);
+            buttonVerify.setVisibility(View.VISIBLE);
+            buttonInstall.setVisibility(
+                    RuntimeControlPolicy.showInstall(state.installUi) ? View.VISIBLE : View.GONE);
+            buttonRepair.setVisibility(
+                    RuntimeControlPolicy.showRepair(state.installUi) ? View.VISIBLE : View.GONE);
+            buttonStartManager.setVisibility(
+                    RuntimeControlPolicy.showStartManager(state.installUi, state.probe.managerPingOk)
+                            ? View.VISIBLE
+                            : View.GONE);
+        }
 
         boolean busy = state.longOpInFlight;
         buttonInstall.setEnabled(!busy);

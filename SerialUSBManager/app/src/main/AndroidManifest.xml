@@ -4,6 +4,8 @@
 
     <!-- A4-T RUN_COMMAND: user grants via App Info → Additional permissions. -->
     <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
+    <!-- Bring SerialUSBManager forward after external F-Droid / browser flows (tablet desktop mode). -->
+    <uses-permission android:name="android.permission.REORDER_TASKS" />
 
     <uses-feature
         android:name="android.hardware.usb.host"
@@ -11,6 +13,19 @@
 
     <queries>
         <package android:name="com.termux" />
+        <package android:name="org.fdroid.fdroid" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="fdroid.app" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="market" android:host="details" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" android:host="f-droid.org" android:pathPrefix="/packages/" />
+        </intent>
     </queries>
 
     <application
