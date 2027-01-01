@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "remote_url": "https://github.com/tbgitoo/android_usb_serial",
-  "commit": "a1a965874939700bd398a15b31baccdf63979bbb",
+  "commit": "e20622b632af551e3fc066ec79eb1b7e2cc060a7",
   "runtimectl_version": "i3-0.1.0",
   "build_config_id": "termux-aarch64-clang"
 }
