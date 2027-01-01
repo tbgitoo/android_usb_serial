@@ -151,6 +151,7 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
         super.onResume();
         registerUsbReceiver();
         runtimeCoordinator.onResume();
+        runtimeCoordinator.refreshSerialStatusOnForegroundResume();
         refreshEnumeration();
         if (runtimeUiState != null) {
             bindRuntimePanel(runtimeUiState);
@@ -168,6 +169,7 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
     @Override
     protected void onDestroy() {
         runtimeCoordinator.onPause();
+        runtimeCoordinator.onDestroyUi();
         super.onDestroy();
     }
 

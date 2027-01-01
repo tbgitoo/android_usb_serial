@@ -38,7 +38,24 @@ public class SerialStatusFormatterTest {
     }
 
     @Test
-    public void staleRowHidesPty() {
+    public void stalePtyActiveStillShowsPathFromPortInfo() {
+        String old = "2026-01-01T00:00:00Z";
+        ManagerStatusIndex.DeviceRow row =
+                new ManagerStatusIndex.DeviceRow(
+                        "/dev/bus/usb/001/002",
+                        "pty_active",
+                        "",
+                        "reg-1",
+                        old,
+                        "",
+                        new ManagerStatusIndex.PortInfo(42, "/dev/pts/2"));
+        long nowMs = java.time.Instant.parse("2026-01-01T12:00:00Z").toEpochMilli();
+        assertEquals("/dev/pts/2", SerialStatusFormatter.ptyDisplay(true, row, nowMs));
+        assertTrue(SerialStatusFormatter.isRowStale(old, nowMs));
+    }
+
+    @Test
+    public void stalePtyActiveStillShowsPathFromGetStatus() {
         String old = "2026-01-01T00:00:00Z";
         ManagerStatusIndex.DeviceRow row =
                 new ManagerStatusIndex.DeviceRow(
@@ -50,7 +67,7 @@ public class SerialStatusFormatterTest {
                         "",
                         null);
         long nowMs = java.time.Instant.parse("2026-01-01T12:00:00Z").toEpochMilli();
-        assertEquals("—", SerialStatusFormatter.ptyDisplay(true, row, nowMs));
+        assertEquals("/dev/pts/4", SerialStatusFormatter.ptyDisplay(true, row, nowMs));
         assertTrue(SerialStatusFormatter.isRowStale(old, nowMs));
     }
 }

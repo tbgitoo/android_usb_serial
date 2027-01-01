@@ -45,16 +45,20 @@ public final class SerialStatusFormatter {
         if (row == null) {
             return "—";
         }
-        if (isRowStale(row.updatedAt, nowMs) || "stale".equals(row.state)) {
+        if ("stale".equals(row.state)) {
             return "—";
         }
         if (!"pty_active".equals(row.state)) {
             return "—";
         }
         String pty = row.ptyPath;
+        if ((pty == null || pty.isEmpty()) && row.portInfo != null) {
+            pty = row.portInfo.ptyPath;
+        }
         if (pty == null || pty.isEmpty()) {
             return "—";
         }
+        // Still show live PTY path when snapshot is old; Updated line carries [Stale] until refresh.
         return pty;
     }
 

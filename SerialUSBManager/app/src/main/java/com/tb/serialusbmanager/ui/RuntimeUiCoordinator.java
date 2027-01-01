@@ -741,6 +741,23 @@ public final class RuntimeUiCoordinator
         publish();
     }
 
+    public void onDestroyUi() {
+        RuntimeUiNotifier.setListener(null);
+    }
+
+    /** Task switch back to app: SERIAL STATUS may be &gt;45s old; fetch immediately. */
+    public void refreshSerialStatusOnForegroundResume() {
+        if (!probeAnswered || !probeModel.installationValid) {
+            return;
+        }
+        mainHandler.post(
+                () -> {
+                    if (ownsForegroundUi()) {
+                        dispatchManagerStatusIfRuntimeReady();
+                    }
+                });
+    }
+
     public void onPause() {
         resumed = false;
         UsbMetadataTransportGate.setForegroundActive(false);
@@ -749,7 +766,7 @@ public final class RuntimeUiCoordinator
             foregroundCoordinator = null;
         }
         cancelAllMainHandlerWork();
-        RuntimeUiNotifier.setListener(null);
+        // Keep RuntimeUiNotifier while paused so in-flight ctl {@code status} still updates cache.
         I1BootstrapNotifier.setListener(null);
         TransportCheckRetry.setListener(null);
         TermuxApiPkgInstallRequest.setListener(null);
