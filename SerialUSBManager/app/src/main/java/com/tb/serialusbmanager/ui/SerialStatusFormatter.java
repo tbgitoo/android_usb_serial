@@ -82,6 +82,8 @@ public final class SerialStatusFormatter {
             return "UNKNOWN";
         }
         switch (row.state) {
+            case "candidate":
+                return "Not authorized yet (use Connect)";
             case "authorization_pending":
                 return "Termux USB authorization pending";
             case "authorization_denied":

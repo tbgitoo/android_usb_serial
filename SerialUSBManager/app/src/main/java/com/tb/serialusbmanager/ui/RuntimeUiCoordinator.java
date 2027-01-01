@@ -54,7 +54,7 @@ public final class RuntimeUiCoordinator
     private static final long BOOTSTRAP_TIMEOUT_MS = 90_000L;
     private static final long LONG_OP_POLL_MS = 4_000L;
     /** Coalesce burst attach/detach events into one ctl {@code status} (§4.7). */
-    private static final long USB_STATUS_DEBOUNCE_MS = 400L;
+    private static final long USB_STATUS_DEBOUNCE_MS = 150L;
     private static final long CONNECT_STATUS_POLL_MS = 1500L;
     private static final int CONNECT_STATUS_POLL_MAX = 200;
 
@@ -81,6 +81,8 @@ public final class RuntimeUiCoordinator
         public final boolean updateAvailable;
         /** usb_path with user-initiated connect in progress (I5). */
         public final @Nullable String pendingConnectUsbPath;
+        /** I5: Connect button + ctl {@code connect_serial} when install valid and manager status is live. */
+        public final boolean connectSerialUiEnabled;
 
         RuntimeUiState(
                 RuntimeProbeModel probe,
@@ -95,7 +97,8 @@ public final class RuntimeUiCoordinator
                 boolean termuxBuildDepsInstallInFlight,
                 boolean automatedBackendSetupInProgress,
                 boolean updateAvailable,
-                @Nullable String pendingConnectUsbPath) {
+                @Nullable String pendingConnectUsbPath,
+                boolean connectSerialUiEnabled) {
             this.probe = probe;
             this.manager = manager;
             this.installUi = installUi;
@@ -109,6 +112,7 @@ public final class RuntimeUiCoordinator
             this.automatedBackendSetupInProgress = automatedBackendSetupInProgress;
             this.updateAvailable = updateAvailable;
             this.pendingConnectUsbPath = pendingConnectUsbPath;
+            this.connectSerialUiEnabled = connectSerialUiEnabled;
         }
     }
 
@@ -278,7 +282,7 @@ public final class RuntimeUiCoordinator
         if (pendingConnectUsbPath != null) {
             return false;
         }
-        if (!TermuxRuntimePrerequisites.mayInvokeInstalledRuntimeCtl(appContext)) {
+        if (!TermuxRuntimePrerequisites.mayDispatchRuntimeCtl(appContext)) {
             transportMessage = appContext.getString(R.string.runtime_ctl_missing_on_device);
             publish();
             return false;
@@ -351,6 +355,7 @@ public final class RuntimeUiCoordinator
         }
         reconcileAfterBackendSetupComplete();
         reconcileNativeInstallAfterResume();
+        requestManagerStatusWhenInstallReady();
         publish();
         maybeOfferFirstLaunchSetup();
     }
@@ -801,7 +806,7 @@ public final class RuntimeUiCoordinator
 
     /** Same ctl refresh policy as {@link #refreshAll()} without operation-record query. */
     private void dispatchManagerStatusIfRuntimeReady() {
-        if (!ownsForegroundUi()) {
+        if (!ownsForegroundUi() && !nativeInstallUiActive() && !automatedSetupActive) {
             return;
         }
         if (!TermuxRuntimePrerequisites.mayDispatchRuntimeCtl(appContext)) {
@@ -827,17 +832,18 @@ public final class RuntimeUiCoordinator
      * Refresh → {@link #refreshAll()} which still issues status directly when install is valid.
      */
     private void requestManagerStatusAfterProbeIfNeeded() {
+        requestManagerStatusWhenInstallReady();
+    }
+
+    /** Foreground + valid install: refresh per-device SERIAL STATUS (resume, probe chain, USB debounce). */
+    private void requestManagerStatusWhenInstallReady() {
         if (!ownsForegroundUi() && !nativeInstallUiActive() && !automatedSetupActive) {
             return;
         }
         if (!probeAnswered || !probeModel.installationValid) {
             return;
         }
-        if (!TermuxRuntimePrerequisites.mayInvokeInstalledRuntimeCtl(appContext)
-                || !RuntimeCtlPresenceGate.isPresent()) {
-            return;
-        }
-        requestStatus();
+        dispatchManagerStatusIfRuntimeReady();
     }
 
     public void requestVerify() {
@@ -1651,6 +1657,13 @@ public final class RuntimeUiCoordinator
         boolean updateAvailable =
                 RuntimeControlPolicy.updateAvailable(
                         apkPinCommit, probeModel.gitHead, probeModel.installationValid);
+        boolean connectSerialUiEnabled =
+                install == RuntimeControlPolicy.InstallUiState.VALID
+                        && managerIndex.managerReachable
+                        && TermuxRuntimePrerequisites.mayDispatchRuntimeCtl(appContext)
+                        && !longOpInFlight
+                        && !automatedSetupActive
+                        && !nativeInstallUiActive();
         RuntimeUiState state =
                 new RuntimeUiState(
                         probeModel,
@@ -1665,7 +1678,8 @@ public final class RuntimeUiCoordinator
                         TermuxBuildDepsGate.isInstallInFlight(),
                         automatedSetupActive,
                         updateAvailable,
-                        pendingConnectUsbPath);
+                        pendingConnectUsbPath,
+                        connectSerialUiEnabled);
         mainHandler.post(() -> host.onRuntimeUiUpdate(state));
     }
 

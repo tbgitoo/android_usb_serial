@@ -45,8 +45,8 @@ public class ConnectSerialPolicyTest {
                         "",
                         "",
                         null);
-        assertTrue(ConnectSerialPolicy.showConnectButton(true, true, null, candidate));
-        assertFalse(
-                ConnectSerialPolicy.showConnectButton(true, true, "/other", candidate));
+        assertTrue(ConnectSerialPolicy.showConnectButton(true, null, candidate));
+        assertFalse(ConnectSerialPolicy.showConnectButton(false, null, candidate));
+        assertFalse(ConnectSerialPolicy.showConnectButton(true, "/other", candidate));
     }
 }

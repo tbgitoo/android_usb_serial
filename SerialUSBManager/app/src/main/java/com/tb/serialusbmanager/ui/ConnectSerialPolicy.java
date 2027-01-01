@@ -41,11 +41,10 @@ public final class ConnectSerialPolicy {
     }
 
     public static boolean showConnectButton(
-            boolean runtimeCtlReady,
-            boolean managerReachable,
+            boolean connectSerialUiEnabled,
             @Nullable String pendingConnectUsbPath,
             @Nullable ManagerStatusIndex.DeviceRow row) {
-        if (!runtimeCtlReady || !managerReachable) {
+        if (!connectSerialUiEnabled) {
             return false;
         }
         if (pendingConnectUsbPath != null && !pendingConnectUsbPath.isEmpty()) {

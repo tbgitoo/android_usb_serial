@@ -43,6 +43,9 @@ import com.tb.serialusbmanager.usb.UsbEnumeration;
 import com.tb.serialusbmanager.usb.UsbEnumerationJson;
 import com.tb.serialusbmanager.usb.UsbMetadataCollector;
 
+import java.util.HashSet;
+import java.util.Set;
+
 public class MainActivity extends AppCompatActivity implements RuntimeUiCoordinator.Host {
 
     private TextView deviceCountView;
@@ -70,6 +73,8 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
     private boolean wasAutomatedBackendSetupInProgress;
     private @Nullable AlertDialog termuxApiPkgProgressDialog;
     private boolean wasTermuxApiPkgInstallInFlight;
+
+    private @Nullable Set<String> lastEnumeratedUsbPaths;
 
     /** Registered in {@link #onResume()} only — attach/detach while foreground triggers §4.7 status. */
     private final BroadcastReceiver usbChangeReceiver =
@@ -497,13 +502,22 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
         emptyView.setVisibility(View.GONE);
         scrollDevices.setVisibility(View.VISIBLE);
 
+        Set<String> paths = new HashSet<>();
+        for (DeviceRecord d : enumeration.devices) {
+            paths.add(d.path);
+        }
+        if (runtimeCoordinator != null
+                && count > 0
+                && (lastEnumeratedUsbPaths == null || !lastEnumeratedUsbPaths.equals(paths))) {
+            runtimeCoordinator.scheduleStatusOnForegroundUsbEvent();
+        }
+        lastEnumeratedUsbPaths = paths;
+
         ManagerStatusIndex mgr =
                 runtimeUiState != null ? runtimeUiState.manager : ManagerStatusIndex.empty();
         boolean mgrReachable = mgr.managerReachable;
-        boolean runtimeCtlReady =
-                runtimeUiState != null
-                        && runtimeUiState.probe.installationValid
-                        && TermuxRuntimePrerequisites.mayInvokeInstalledRuntimeCtl(this);
+        boolean connectSerialUiEnabled =
+                runtimeUiState != null && runtimeUiState.connectSerialUiEnabled;
         String pendingConnect =
                 runtimeUiState != null ? runtimeUiState.pendingConnectUsbPath : null;
         long now = System.currentTimeMillis();
@@ -521,7 +535,7 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
                             apkPerm,
                             mgr,
                             mgrReachable,
-                            runtimeCtlReady,
+                            connectSerialUiEnabled,
                             pendingConnect,
                             now,
                             padH,
@@ -544,7 +558,7 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
             boolean apkPermission,
             ManagerStatusIndex mgr,
             boolean mgrReachable,
-            boolean runtimeCtlReady,
+            boolean connectSerialUiEnabled,
             @Nullable String pendingConnectUsbPath,
             long nowMs,
             int padH,
@@ -660,7 +674,7 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
             connecting.setText(R.string.serial_connecting);
             block.addView(connecting);
         } else if (ConnectSerialPolicy.showConnectButton(
-                runtimeCtlReady, mgrReachable, pendingConnectUsbPath, row)) {
+                connectSerialUiEnabled, pendingConnectUsbPath, row)) {
             MaterialButton connectBtn = new MaterialButton(this);
             connectBtn.setPadding(0, sectionPad * 2, 0, 0);
             connectBtn.setText(R.string.action_connect_serial);
