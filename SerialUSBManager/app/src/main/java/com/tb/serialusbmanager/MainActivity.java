@@ -43,7 +43,9 @@ import com.tb.serialusbmanager.usb.UsbEnumeration;
 import com.tb.serialusbmanager.usb.UsbEnumerationJson;
 import com.tb.serialusbmanager.usb.UsbMetadataCollector;
 
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 
 public class MainActivity extends AppCompatActivity implements RuntimeUiCoordinator.Host {
@@ -75,6 +77,9 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
     private boolean wasTermuxApiPkgInstallInFlight;
 
     private @Nullable Set<String> lastEnumeratedUsbPaths;
+
+    /** Per {@code usb_path}; default collapsed when absent. */
+    private final Map<String, Boolean> deviceSectionExpanded = new HashMap<>();
 
     /** Registered in {@link #onResume()} only — attach/detach while foreground triggers §4.7 status. */
     private final BroadcastReceiver usbChangeReceiver =
@@ -560,6 +565,10 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
         return false;
     }
 
+    private boolean isDeviceSectionExpanded(String usbPath) {
+        return Boolean.TRUE.equals(deviceSectionExpanded.get(usbPath));
+    }
+
     private View buildDeviceSection(
             DeviceRecord device,
             boolean apkPermission,
@@ -575,19 +584,120 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
         block.setOrientation(LinearLayout.VERTICAL);
         block.setPadding(padH, padV, padH, padV);
 
+        ManagerStatusIndex.DeviceRow row = mgr.rowForPath(device.path);
+        boolean expanded = isDeviceSectionExpanded(device.path);
+        String serialMap = SerialStatusFormatter.headerSerialPortMapping(mgrReachable, row, nowMs);
+
+        LinearLayout headerRow = new LinearLayout(this);
+        headerRow.setOrientation(LinearLayout.HORIZONTAL);
+        headerRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+
+        TextView chevron = new TextView(this);
+        chevron.setPadding(0, 0, sectionPad, 0);
+        chevron.setTextAppearance(
+                com.google.android.material.R.style.TextAppearance_Material3_TitleMedium);
+        chevron.setText(expanded ? "▼" : "▶");
+        chevron.setContentDescription(
+                getString(expanded ? R.string.device_section_collapse : R.string.device_section_expand));
+        final String usbPath = device.path;
+        chevron.setOnClickListener(
+                v -> {
+                    deviceSectionExpanded.put(usbPath, !isDeviceSectionExpanded(usbPath));
+                    refreshEnumeration();
+                });
+        headerRow.addView(chevron);
+
+        LinearLayout titleCol = new LinearLayout(this);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams titleLp =
+                new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT);
+        titleCol.setLayoutParams(titleLp);
+
         TextView deviceHeading = new TextView(this);
         deviceHeading.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelLarge);
         deviceHeading.setText(R.string.section_device);
-        block.addView(deviceHeading);
+        titleCol.addView(deviceHeading);
 
         TextView heading = new TextView(this);
         heading.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleMedium);
         heading.setText(device.vidPidHex());
-        block.addView(heading);
+        titleCol.addView(heading);
 
-        addBodyLine(block, getString(R.string.label_path, device.path), sectionPad);
+        if (serialMap != null) {
+            TextView mapped = new TextView(this);
+            mapped.setTextAppearance(
+                    com.google.android.material.R.style.TextAppearance_Material3_BodyMedium);
+            mapped.setText(getString(R.string.device_serial_mapped, serialMap));
+            titleCol.addView(mapped);
+        }
+        headerRow.addView(titleCol);
+
+        View spacer = new View(this);
+        headerRow.addView(
+                spacer,
+                new LinearLayout.LayoutParams(0, 0, 1f));
+
+        LinearLayout actionCol = new LinearLayout(this);
+        actionCol.setOrientation(LinearLayout.VERTICAL);
+
+        if (ConnectSerialPolicy.showConnectingLabel(pendingConnectUsbPath, device.path)) {
+            TextView connecting = new TextView(this);
+            connecting.setTextAppearance(
+                    com.google.android.material.R.style.TextAppearance_Material3_BodySmall);
+            connecting.setText(R.string.serial_connecting);
+            actionCol.addView(connecting);
+        } else {
+            if (ConnectSerialPolicy.showConnectButton(
+                    connectSerialUiEnabled, pendingConnectUsbPath, row)) {
+                MaterialButton connectBtn = new MaterialButton(this);
+                connectBtn.setText(R.string.action_connect_serial_short);
+                connectBtn.setOnClickListener(
+                        v -> {
+                            if (runtimeCoordinator == null) {
+                                return;
+                            }
+                            if (!runtimeCoordinator.requestConnectSerial(usbPath)) {
+                                Toast.makeText(
+                                                MainActivity.this,
+                                                R.string.connect_duplicate,
+                                                Toast.LENGTH_SHORT)
+                                        .show();
+                            }
+                        });
+                actionCol.addView(connectBtn);
+            }
+            if (ConnectSerialPolicy.showDisconnectButton(
+                    connectSerialUiEnabled, pendingConnectUsbPath, row)) {
+                MaterialButton disconnectBtn = new MaterialButton(this);
+                disconnectBtn.setText(R.string.action_disconnect_serial);
+                disconnectBtn.setOnClickListener(
+                        v -> {
+                            if (runtimeCoordinator == null) {
+                                return;
+                            }
+                            if (!runtimeCoordinator.requestDisconnectSerial(usbPath)) {
+                                Toast.makeText(
+                                                MainActivity.this,
+                                                R.string.disconnect_dispatch_failed,
+                                                Toast.LENGTH_SHORT)
+                                        .show();
+                            }
+                        });
+                actionCol.addView(disconnectBtn);
+            }
+        }
+        headerRow.addView(actionCol);
+        block.addView(headerRow);
+
+        LinearLayout details = new LinearLayout(this);
+        details.setOrientation(LinearLayout.VERTICAL);
+        details.setVisibility(expanded ? View.VISIBLE : View.GONE);
+
+        addBodyLine(details, getString(R.string.label_path, device.path), sectionPad);
         addBodyLine(
-                block,
+                details,
                 getString(
                         R.string.label_device_class,
                         device.deviceClass,
@@ -599,11 +709,11 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
         ifaceTitle.setPadding(0, sectionPad * 2, 0, sectionPad);
         ifaceTitle.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleSmall);
         ifaceTitle.setText(R.string.label_interfaces);
-        block.addView(ifaceTitle);
+        details.addView(ifaceTitle);
 
         for (InterfaceRecord iface : device.interfaces) {
             addBodyLine(
-                    block,
+                    details,
                     getString(
                             R.string.label_interface,
                             iface.id,
@@ -613,7 +723,7 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
                     sectionPad);
             for (EndpointRecord ep : iface.endpoints) {
                 addBodyLine(
-                        block,
+                        details,
                         getString(
                                 R.string.label_endpoint,
                                 ep.address,
@@ -629,40 +739,40 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
         serialTitle.setPadding(0, sectionPad * 3, 0, sectionPad);
         serialTitle.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelLarge);
         serialTitle.setText(R.string.section_serial_status);
-        block.addView(serialTitle);
+        details.addView(serialTitle);
 
-        ManagerStatusIndex.DeviceRow row = mgr.rowForPath(device.path);
         String stateLabel = SerialStatusFormatter.managerStateLabel(mgrReachable, row);
         if (ConnectSerialPolicy.showConnectedLabel(mgrReachable, row, nowMs)) {
             stateLabel = getString(R.string.serial_connected_exportable);
         }
-        addBodyLine(block, getString(R.string.serial_manager_state, stateLabel), sectionPad);
+        addBodyLine(details, getString(R.string.serial_manager_state, stateLabel), sectionPad);
         addBodyLine(
-                block,
+                details,
                 getString(
                         R.string.serial_apk_permission,
-                        getString(apkPermission ? R.string.permission_granted : R.string.permission_not_granted)),
+                        SerialStatusFormatter.apkUsbPermissionLine(
+                                apkPermission, mgrReachable, row)),
                 sectionPad);
         addBodyLine(
-                block,
+                details,
                 getString(R.string.serial_termux_auth, SerialStatusFormatter.termuxAuthLine(mgrReachable, row)),
                 sectionPad);
         addBodyLine(
-                block,
+                details,
                 getString(R.string.serial_pty, SerialStatusFormatter.ptyDisplay(mgrReachable, row, nowMs)),
                 sectionPad);
         String reg = row != null && row.registrationId != null && !row.registrationId.isEmpty()
                 ? row.registrationId
                 : "—";
-        addBodyLine(block, getString(R.string.serial_registration, reg), sectionPad);
+        addBodyLine(details, getString(R.string.serial_registration, reg), sectionPad);
         addBodyLine(
-                block,
+                details,
                 getString(R.string.serial_bridge, SerialStatusFormatter.bridgeLine(mgrReachable, row)),
                 sectionPad);
         if (row != null && row.updatedAt != null && !row.updatedAt.isEmpty()) {
             boolean stale = SerialStatusFormatter.isRowStale(row.updatedAt, nowMs);
             addBodyLine(
-                    block,
+                    details,
                     getString(
                             R.string.serial_updated,
                             row.updatedAt,
@@ -670,42 +780,10 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
                     sectionPad);
         }
         if (row != null && row.lastError != null && !row.lastError.isEmpty()) {
-            addBodyLine(block, getString(R.string.serial_error, row.lastError), sectionPad);
+            addBodyLine(details, getString(R.string.serial_error, row.lastError), sectionPad);
         }
 
-        if (ConnectSerialPolicy.showConnectingLabel(pendingConnectUsbPath, device.path)) {
-            TextView connecting = new TextView(this);
-            connecting.setPadding(0, sectionPad * 2, 0, 0);
-            connecting.setTextAppearance(
-                    com.google.android.material.R.style.TextAppearance_Material3_BodyMedium);
-            connecting.setText(R.string.serial_connecting);
-            block.addView(connecting);
-        } else if (ConnectSerialPolicy.showConnectButton(
-                connectSerialUiEnabled, pendingConnectUsbPath, row)) {
-            MaterialButton connectBtn = new MaterialButton(this);
-            LinearLayout.LayoutParams connectLp =
-                    new LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.WRAP_CONTENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT);
-            connectLp.topMargin = sectionPad * 2;
-            connectBtn.setLayoutParams(connectLp);
-            connectBtn.setText(R.string.action_connect_serial);
-            final String path = device.path;
-            connectBtn.setOnClickListener(
-                    v -> {
-                        if (runtimeCoordinator == null) {
-                            return;
-                        }
-                        if (!runtimeCoordinator.requestConnectSerial(path)) {
-                            Toast.makeText(
-                                            MainActivity.this,
-                                            R.string.connect_duplicate,
-                                            Toast.LENGTH_SHORT)
-                                    .show();
-                        }
-                    });
-            block.addView(connectBtn);
-        }
+        block.addView(details);
 
         View divider = new View(this);
         divider.setLayoutParams(

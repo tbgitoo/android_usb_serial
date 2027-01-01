@@ -26,6 +26,8 @@ public final class RuntimeConstants {
     public static final String KIND_RUNTIME_CTL_PRESENCE = "runtime_ctl_presence";
     /** I5: ctl {@code connect_serial} acceptance (not PTY connected). */
     public static final String KIND_CONNECT_SERIAL = "connect_serial";
+    /** I5: ctl {@code disconnect_serial} — stop bridge and free USB for path. */
+    public static final String KIND_DISCONNECT_SERIAL = "disconnect_serial";
 
     public static final String ACTION_REQUEST_MANAGER_STATUS =
             "com.tb.serialusbmanager.runtime.REQUEST_MANAGER_STATUS";

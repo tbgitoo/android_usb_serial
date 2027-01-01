@@ -58,6 +58,7 @@ public final class RuntimeTransport {
         return "status".equals(op)
                 || "operation_record".equals(op)
                 || "connect_serial".equals(op)
+                || "disconnect_serial".equals(op)
                 || "probe".equals(op)
                 || "verify".equals(op)
                 || "install".equals(op)
@@ -74,6 +75,13 @@ public final class RuntimeTransport {
             return false;
         }
         return dispatchCtl(context, requestId, "connect_serial", usbPath, true);
+    }
+
+    public static boolean dispatchDisconnectSerial(Context context, String requestId, String usbPath) {
+        if (usbPath == null || usbPath.isEmpty()) {
+            return false;
+        }
+        return dispatchCtl(context, requestId, "disconnect_serial", usbPath, true);
     }
 
     public static boolean dispatchLongCtl(Context context, String requestId, String op) {

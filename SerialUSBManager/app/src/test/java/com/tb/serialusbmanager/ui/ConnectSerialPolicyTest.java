@@ -45,6 +45,16 @@ public class ConnectSerialPolicyTest {
     }
 
     @Test
+    public void disconnectButtonForActiveSession() {
+        ManagerStatusIndex.DeviceRow active =
+                new ManagerStatusIndex.DeviceRow(
+                        "/p", "pty_active", "/dev/pts/2", "r", "", "", null);
+        assertTrue(ConnectSerialPolicy.showDisconnectButton(true, null, active));
+        assertFalse(
+                ConnectSerialPolicy.showConnectButton(true, null, active));
+    }
+
+    @Test
     public void connectButtonOnlyForCandidate() {
         ManagerStatusIndex.DeviceRow candidate =
                 new ManagerStatusIndex.DeviceRow(

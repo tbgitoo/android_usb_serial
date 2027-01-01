@@ -340,6 +340,36 @@ if op == "connect_serial":
     notify("connect_serial", True, body)
     sys.exit(0)
 
+if op == "disconnect_serial":
+    usb_path = op_arg3.strip() if op_arg3 else ""
+    if not usb_path or USB_PATH_RE.match(usb_path) is None:
+        fail_stderr("invalid_usb_path", "usb_path must be a /dev/bus/usb/ device path", 2)
+    begin_short(operation_id, "disconnect_serial")
+    resp, ipc_err = ipc_call("DISCONNECT_SERIAL", {"usb_path": usb_path})
+    if ipc_err:
+        finish_short("disconnect_serial", False, error=ipc_err)
+        print(json.dumps({"ok": False, "request_id": request_id, "op": op, "error": ipc_err}))
+        notify("disconnect_serial", False, error=ipc_err)
+        sys.exit(8)
+    if not resp or not resp.get("ok"):
+        err_body = (resp or {}).get("error") or {
+            "code": "ipc_error",
+            "message": "manager rejected disconnect request",
+        }
+        finish_short("disconnect_serial", False, error=err_body)
+        print(json.dumps({"ok": False, "request_id": request_id, "op": op, "error": err_body}))
+        notify("disconnect_serial", False, error=err_body)
+        sys.exit(8)
+    body = {
+        "disconnected": True,
+        "usb_path": usb_path,
+        "runtimectl_version": ctl_version,
+    }
+    finish_short("disconnect_serial", True, result=body)
+    print(json.dumps({"ok": True, "request_id": request_id, "op": op, "result": body}))
+    notify("disconnect_serial", True, body)
+    sys.exit(0)
+
 if op == "status":
     begin_short(operation_id, "status")
     ok, payload = fetch_manager_status()

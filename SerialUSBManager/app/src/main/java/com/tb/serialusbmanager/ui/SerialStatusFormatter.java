@@ -25,6 +25,18 @@ public final class SerialStatusFormatter {
         }
     }
 
+    /** Compact PTY path for collapsed device header ({@code null} when not mapped). */
+    public static @Nullable String headerSerialPortMapping(
+            boolean managerReachable,
+            @Nullable ManagerStatusIndex.DeviceRow row,
+            long nowMs) {
+        String pty = ptyDisplay(managerReachable, row, nowMs);
+        if (pty == null || pty.isEmpty() || "—".equals(pty)) {
+            return null;
+        }
+        return pty;
+    }
+
     public static String managerStateLabel(boolean managerReachable, @Nullable ManagerStatusIndex.DeviceRow row) {
         if (!managerReachable) {
             return "UNKNOWN";
@@ -76,6 +88,35 @@ public final class SerialStatusFormatter {
             return "Active";
         }
         return "—";
+    }
+
+    /**
+     * Android {@link android.hardware.usb.UsbManager#hasPermission} for this APK. I5 data plane uses
+     * Termux {@code termux-usb}, so manager-authorized states mean USB access without APK open.
+     */
+    public static String apkUsbPermissionLine(
+            boolean apkHasUsbPermission,
+            boolean managerReachable,
+            @Nullable ManagerStatusIndex.DeviceRow row) {
+        if (apkHasUsbPermission) {
+            return "granted (APK)";
+        }
+        if (!managerReachable || row == null || row.state.isEmpty()) {
+            return "not granted";
+        }
+        switch (row.state) {
+            case "authorization_pending":
+                return "Termux authorization pending";
+            case "authorization_denied":
+                return "Termux authorization denied";
+            case "bridge_starting":
+            case "pty_active":
+                return "Termux authorized (until unplug)";
+            case "candidate":
+                return "not granted (Connect via Termux)";
+            default:
+                return "not granted";
+        }
     }
 
     public static String termuxAuthLine(boolean managerReachable, @Nullable ManagerStatusIndex.DeviceRow row) {

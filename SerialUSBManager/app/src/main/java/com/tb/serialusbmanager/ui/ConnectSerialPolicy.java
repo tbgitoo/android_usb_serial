@@ -52,6 +52,29 @@ public final class ConnectSerialPolicy {
                 && !longOpInFlight;
     }
 
+    public static boolean showDisconnectButton(
+            boolean connectSerialUiEnabled,
+            @Nullable String pendingConnectUsbPath,
+            @Nullable ManagerStatusIndex.DeviceRow row) {
+        if (!connectSerialUiEnabled) {
+            return false;
+        }
+        if (pendingConnectUsbPath != null && !pendingConnectUsbPath.isEmpty()) {
+            return false;
+        }
+        if (row == null) {
+            return false;
+        }
+        switch (row.state) {
+            case "pty_active":
+            case "bridge_starting":
+            case "authorization_pending":
+                return true;
+            default:
+                return false;
+        }
+    }
+
     public static boolean showConnectButton(
             boolean connectSerialUiEnabled,
             @Nullable String pendingConnectUsbPath,

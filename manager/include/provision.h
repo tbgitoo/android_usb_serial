@@ -34,6 +34,9 @@ void provision_shutdown(void);
 /** Kill manager-owned launcher for usb_path (disconnect / shutdown). */
 void provision_kill_launcher_for_path(const char *usb_path);
 
+/** User disconnect: stop bridge + launcher; return device to {@code candidate} when still plugged. */
+void provision_disconnect_usb_path(const char *usb_path);
+
 int provision_active_launchers(void);
 
 /** Test hook: path to executable replacing termux-usb (receives usb_path as argv[1]). */

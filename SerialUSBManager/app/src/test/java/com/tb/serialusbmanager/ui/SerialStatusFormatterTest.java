@@ -8,6 +8,25 @@ import org.junit.Test;
 public class SerialStatusFormatterTest {
 
     @Test
+    public void apkPermissionReflectsTermuxWhenPtyActive() {
+        ManagerStatusIndex.DeviceRow row =
+                new ManagerStatusIndex.DeviceRow(
+                        "/dev/bus/usb/001/002",
+                        "pty_active",
+                        "/dev/pts/2",
+                        "reg",
+                        "2026-01-01T12:00:00Z",
+                        "",
+                        null);
+        assertEquals(
+                "Termux authorized (until unplug)",
+                SerialStatusFormatter.apkUsbPermissionLine(false, true, row));
+        assertEquals(
+                "granted (APK)",
+                SerialStatusFormatter.apkUsbPermissionLine(true, true, row));
+    }
+
+    @Test
     public void ptyHiddenWhenNotPtyActive() {
         ManagerStatusIndex.DeviceRow row =
                 new ManagerStatusIndex.DeviceRow(

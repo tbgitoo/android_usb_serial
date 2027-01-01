@@ -141,6 +141,21 @@ void provision_kill_launcher_for_path(const char *usb_path) {
     device_state_set_provision_state(usb_path, row.state, row.last_error, row.provision_batch, 0);
 }
 
+void provision_disconnect_usb_path(const char *usb_path) {
+    device_row_t row;
+    if (device_state_find_path(usb_path, &row) != 0) {
+        return;
+    }
+    if (row.registration_id[0] != '\0') {
+        bridge_registry_shutdown_registration(row.registration_id, "user_disconnect");
+    }
+    provision_kill_launcher_for_path(usb_path);
+    if (row.state == DS_PTY_ACTIVE || row.state == DS_BRIDGE_STARTING || row.state == DS_STALE ||
+        row.state == DS_AUTHORIZATION_PENDING) {
+        device_state_clear_registration(usb_path, DS_CANDIDATE, "");
+    }
+}
+
 static int launcher_configured(void) {
     if (g_launcher_override[0] != '\0') {
         return access(g_launcher_override, X_OK) == 0;

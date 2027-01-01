@@ -342,6 +342,37 @@ public final class RuntimeUiCoordinator
         return true;
     }
 
+    /**
+     * I5: stop bridge / launcher for {@code usb_path} ({@code DISCONNECT_SERIAL}).
+     *
+     * @return false if dispatch rejected.
+     */
+    public boolean requestDisconnectSerial(String usbPath) {
+        if (usbPath == null || !usbPath.startsWith("/dev/bus/usb/")) {
+            return false;
+        }
+        if (pendingConnectUsbPath != null) {
+            return false;
+        }
+        if (!TermuxRuntimePrerequisites.mayDispatchRuntimeCtl(appContext)) {
+            transportMessage = appContext.getString(R.string.runtime_ctl_missing_on_device);
+            publish();
+            return false;
+        }
+        String rid = UUID.randomUUID().toString();
+        pendingRequestKind = RuntimeConstants.KIND_DISCONNECT_SERIAL;
+        if (!RuntimeTransport.dispatchDisconnectSerial(appContext, rid, usbPath)) {
+            transportMessage = appContext.getString(R.string.disconnect_dispatch_failed);
+            publish();
+            return false;
+        }
+        transportMessage = "";
+        mainHandler.removeCallbacks(transportPoll);
+        mainHandler.post(transportPoll);
+        publish();
+        return true;
+    }
+
     public void onResume() {
         resumed = true;
         foregroundCoordinator = this;
@@ -1433,6 +1464,13 @@ public final class RuntimeUiCoordinator
                     if (snapshot.errorCode != null) {
                         transportMessage = snapshot.errorCode;
                     }
+                }
+            } else if (RuntimeConstants.KIND_DISCONNECT_SERIAL.equals(snapshot.kind)) {
+                if (snapshot.ok) {
+                    transportMessage = "";
+                    requestStatus();
+                } else if (snapshot.errorCode != null) {
+                    transportMessage = snapshot.errorCode;
                 }
             } else if (RuntimeConstants.KIND_MANAGER_STATUS.equals(snapshot.kind) && snapshot.ok
                     && snapshot.resultJson != null) {

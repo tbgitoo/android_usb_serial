@@ -59,6 +59,12 @@
     <string name="serial_stale_badge"> [Stale]</string>
     <string name="serial_error">Error: %1$s</string>
     <string name="action_connect_serial">Connect as Serial Port</string>
+    <string name="action_connect_serial_short">Connect</string>
+    <string name="action_disconnect_serial">Disconnect</string>
+    <string name="device_serial_mapped">serial %1$s</string>
+    <string name="device_section_expand">Show device details</string>
+    <string name="device_section_collapse">Hide device details</string>
+    <string name="disconnect_dispatch_failed">Could not disconnect (Termux unavailable).</string>
     <string name="serial_connecting">Connecting…</string>
     <string name="serial_connected_exportable">Connected (exportable PTY)</string>
     <string name="connect_dispatch_failed">Could not start Connect (Termux unavailable).</string>

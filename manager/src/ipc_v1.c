@@ -1,4 +1,5 @@
 #include "bridge_registry.h"
+#include "device_state.h"
 #include "ipc_v1.h"
 #include "provision.h"
 #include "stage1_refresh.h"
@@ -394,6 +395,23 @@ int ipc_dispatch_client_request(const ipc_request_t *req, char *out_buf, size_t 
             return ipc_format_get_status_not_found(out_buf, out_buflen, req->id, req->usb_path);
         }
         return gs;
+    }
+    if (strcmp(req->method, "DISCONNECT_SERIAL") == 0) {
+        if (!req->has_usb_path || req->usb_path[0] == '\0') {
+            return ipc_format_error(out_buf, out_buflen, IPC_VERSION, req->id, "invalid_request",
+                                    "DISCONNECT_SERIAL requires params.usb_path");
+        }
+        device_row_t row;
+        if (device_state_find_path(req->usb_path, &row) != 0) {
+            return ipc_format_error(out_buf, out_buflen, IPC_VERSION, req->id, "not_found",
+                                    "usb_path unknown");
+        }
+        provision_disconnect_usb_path(req->usb_path);
+        int n = snprintf(out_buf, out_buflen,
+                         "{\"ipc_version\":1,\"id\":\"%s\",\"ok\":true,\"result\":{"
+                         "\"usb_path\":\"%s\",\"disconnected\":true}}\n",
+                         req->id, req->usb_path);
+        return n > 0 && (size_t)n < out_buflen ? n : -1;
     }
     if (strcmp(req->method, "LIST_PORTS") == 0) {
         if (req->provision < 0) {
