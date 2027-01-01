@@ -33,6 +33,9 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
@@ -91,6 +94,10 @@ public final class RuntimeUiCoordinator
         public final @Nullable String pendingDisconnectUsbPath;
         /** I5: Connect button + ctl {@code connect_serial} when install valid and manager status is live. */
         public final boolean connectSerialUiEnabled;
+        /**
+         * {@code usb_path} values that reached Termux USB auth this cable attach (hint until unplug).
+         */
+        public final Set<String> termuxAuthLikelyUntilUnplug;
 
         RuntimeUiState(
                 RuntimeProbeModel probe,
@@ -107,7 +114,8 @@ public final class RuntimeUiCoordinator
                 boolean updateAvailable,
                 @Nullable String pendingConnectUsbPath,
                 @Nullable String pendingDisconnectUsbPath,
-                boolean connectSerialUiEnabled) {
+                boolean connectSerialUiEnabled,
+                Set<String> termuxAuthLikelyUntilUnplug) {
             this.probe = probe;
             this.manager = manager;
             this.installUi = installUi;
@@ -123,6 +131,7 @@ public final class RuntimeUiCoordinator
             this.pendingConnectUsbPath = pendingConnectUsbPath;
             this.pendingDisconnectUsbPath = pendingDisconnectUsbPath;
             this.connectSerialUiEnabled = connectSerialUiEnabled;
+            this.termuxAuthLikelyUntilUnplug = termuxAuthLikelyUntilUnplug;
         }
     }
 
@@ -164,6 +173,8 @@ public final class RuntimeUiCoordinator
     private int disconnectStatusPollCount;
     private @Nullable Set<String> usbPathsAwaitingManagerRecord;
     private int usbIngestPollCount;
+    /** Termux USB grant may survive user Disconnect until physical unplug (APK hint only). */
+    private final HashSet<String> termuxAuthLikelyUntilUnplug = new HashSet<>();
     private final Runnable connectStatusPoll =
             new Runnable() {
                 @Override
@@ -315,6 +326,22 @@ public final class RuntimeUiCoordinator
         pendingDisconnectUsbPath = null;
         disconnectStatusPollCount = 0;
         mainHandler.removeCallbacks(disconnectStatusPoll);
+    }
+
+    private void updateTermuxAuthRetentionHints() {
+        if (!managerIndex.managerReachable) {
+            return;
+        }
+        for (ManagerStatusIndex.DeviceRow row : managerIndex.byPath.values()) {
+            String state = row.state;
+            if ("authorization_pending".equals(state)
+                    || "bridge_starting".equals(state)
+                    || "pty_active".equals(state)) {
+                termuxAuthLikelyUntilUnplug.add(row.usbPath);
+            } else if ("authorization_denied".equals(state)) {
+                termuxAuthLikelyUntilUnplug.remove(row.usbPath);
+            }
+        }
     }
 
     private void evaluateConnectProgress() {
@@ -1004,10 +1031,12 @@ public final class RuntimeUiCoordinator
         if (usbPaths == null || usbPaths.isEmpty()) {
             usbPathsAwaitingManagerRecord = null;
             usbIngestPollCount = 0;
+            termuxAuthLikelyUntilUnplug.clear();
             mainHandler.removeCallbacks(usbIngestStatusPoll);
             scheduleStatusOnForegroundUsbEvent();
             return;
         }
+        termuxAuthLikelyUntilUnplug.retainAll(usbPaths);
         usbPathsAwaitingManagerRecord = new HashSet<>(usbPaths);
         usbIngestPollCount = 0;
         mainHandler.removeCallbacks(usbIngestStatusPoll);
@@ -1590,6 +1619,7 @@ public final class RuntimeUiCoordinator
                 managerIndex = ManagerStatusIndex.parseStatusResult(result);
                 lastStatusWallMs = System.currentTimeMillis();
                 transportMessage = "";
+                updateTermuxAuthRetentionHints();
                 evaluateConnectProgress();
                 evaluateDisconnectProgress();
                 evaluateUsbIngestProgress();
@@ -1927,7 +1957,8 @@ public final class RuntimeUiCoordinator
                         updateAvailable,
                         pendingConnectUsbPath,
                         pendingDisconnectUsbPath,
-                        connectSerialUiEnabled);
+                        connectSerialUiEnabled,
+                        Collections.unmodifiableSet(new HashSet<>(termuxAuthLikelyUntilUnplug)));
         mainHandler.post(() -> host.onRuntimeUiUpdate(state));
     }
 

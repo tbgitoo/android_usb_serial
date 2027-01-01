@@ -762,16 +762,22 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
             stateLabel = getString(R.string.serial_connected_exportable);
         }
         addBodyLine(details, getString(R.string.serial_manager_state, stateLabel), sectionPad);
+        boolean termuxAuthMayPersist =
+                runtimeUiState != null
+                        && runtimeUiState.termuxAuthLikelyUntilUnplug.contains(usbPath);
         addBodyLine(
                 details,
                 getString(
                         R.string.serial_apk_permission,
                         SerialStatusFormatter.apkUsbPermissionLine(
-                                apkPermission, mgrReachable, row)),
+                                apkPermission, mgrReachable, row, termuxAuthMayPersist)),
                 sectionPad);
         addBodyLine(
                 details,
-                getString(R.string.serial_termux_auth, SerialStatusFormatter.termuxAuthLine(mgrReachable, row)),
+                getString(
+                        R.string.serial_termux_auth,
+                        SerialStatusFormatter.termuxAuthLine(
+                                mgrReachable, row, termuxAuthMayPersist)),
                 sectionPad);
         addBodyLine(
                 details,

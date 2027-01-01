@@ -20,10 +20,32 @@ public class SerialStatusFormatterTest {
                         null);
         assertEquals(
                 "Termux authorized (until unplug)",
-                SerialStatusFormatter.apkUsbPermissionLine(false, true, row));
+                SerialStatusFormatter.apkUsbPermissionLine(false, true, row, false));
         assertEquals(
                 "granted (APK)",
-                SerialStatusFormatter.apkUsbPermissionLine(true, true, row));
+                SerialStatusFormatter.apkUsbPermissionLine(true, true, row, false));
+    }
+
+    @Test
+    public void candidateAfterDisconnectHintsTermuxAuthMayPersist() {
+        ManagerStatusIndex.DeviceRow row =
+                new ManagerStatusIndex.DeviceRow(
+                        "/dev/bus/usb/001/002",
+                        "candidate",
+                        "",
+                        "",
+                        "2026-01-01T12:00:00Z",
+                        "",
+                        null);
+        assertEquals(
+                "unknown until reconnect (may persist until unplug)",
+                SerialStatusFormatter.apkUsbPermissionLine(false, true, row, true));
+        assertEquals(
+                "Disconnected — Connect to verify (permission may be skipped)",
+                SerialStatusFormatter.termuxAuthLine(true, row, true));
+        assertEquals(
+                "not granted (Connect via Termux)",
+                SerialStatusFormatter.apkUsbPermissionLine(false, true, row, false));
     }
 
     @Test

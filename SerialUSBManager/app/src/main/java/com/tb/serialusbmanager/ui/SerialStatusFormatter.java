@@ -97,7 +97,8 @@ public final class SerialStatusFormatter {
     public static String apkUsbPermissionLine(
             boolean apkHasUsbPermission,
             boolean managerReachable,
-            @Nullable ManagerStatusIndex.DeviceRow row) {
+            @Nullable ManagerStatusIndex.DeviceRow row,
+            boolean termuxAuthMayPersistUntilUnplug) {
         if (apkHasUsbPermission) {
             return "granted (APK)";
         }
@@ -113,13 +114,19 @@ public final class SerialStatusFormatter {
             case "pty_active":
                 return "Termux authorized (until unplug)";
             case "candidate":
+                if (termuxAuthMayPersistUntilUnplug) {
+                    return "unknown until reconnect (may persist until unplug)";
+                }
                 return "not granted (Connect via Termux)";
             default:
                 return "not granted";
         }
     }
 
-    public static String termuxAuthLine(boolean managerReachable, @Nullable ManagerStatusIndex.DeviceRow row) {
+    public static String termuxAuthLine(
+            boolean managerReachable,
+            @Nullable ManagerStatusIndex.DeviceRow row,
+            boolean termuxAuthMayPersistUntilUnplug) {
         if (!managerReachable) {
             return "UNKNOWN";
         }
@@ -128,6 +135,9 @@ public final class SerialStatusFormatter {
         }
         switch (row.state) {
             case "candidate":
+                if (termuxAuthMayPersistUntilUnplug) {
+                    return "Disconnected — Connect to verify (permission may be skipped)";
+                }
                 return "Not authorized yet (use Connect)";
             case "authorization_pending":
                 return "Termux USB authorization pending";
