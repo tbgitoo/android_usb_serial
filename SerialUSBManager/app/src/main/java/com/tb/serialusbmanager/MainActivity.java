@@ -658,6 +658,22 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
                     com.google.android.material.R.style.TextAppearance_Material3_BodySmall);
             connecting.setText(R.string.serial_connecting);
             actionCol.addView(connecting);
+            if (ConnectSerialPolicy.showDisconnectButton(
+                    connectSerialUiEnabled,
+                    pendingConnectUsbPath,
+                    pendingDisconnectUsbPath,
+                    row)) {
+                MaterialButton abortBtn = new MaterialButton(this);
+                abortBtn.setText(R.string.action_disconnect_serial);
+                abortBtn.setOnClickListener(
+                        v -> {
+                            if (runtimeCoordinator == null) {
+                                return;
+                            }
+                            runtimeCoordinator.requestDisconnectSerial(usbPath);
+                        });
+                actionCol.addView(abortBtn);
+            }
         } else {
             if (ConnectSerialPolicy.showConnectButton(
                     connectSerialUiEnabled,

@@ -25,7 +25,23 @@ public final class ConnectSerialPolicy {
         return row.portInfo != null;
     }
 
-  /** Terminal manager states where Connect follow-up polling should stop. */
+    /** Manager states where the user may tap Connect again (matches provision eligible retry). */
+    public static boolean mayInitiateConnect(@Nullable ManagerStatusIndex.DeviceRow row) {
+        if (row == null) {
+            return false;
+        }
+        switch (row.state) {
+            case "candidate":
+            case "stale":
+            case "failed":
+            case "authorization_denied":
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /** Terminal manager states where Connect follow-up polling should stop. */
     public static boolean isConnectPollTerminal(@Nullable ManagerStatusIndex.DeviceRow row) {
         if (row == null) {
             return true;
@@ -34,6 +50,20 @@ public final class ConnectSerialPolicy {
             case "authorization_denied":
             case "failed":
             case "disconnected":
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /** True after provision has left {@code candidate} for the pending connect attempt. */
+    public static boolean isConnectProvisionInFlight(@Nullable ManagerStatusIndex.DeviceRow row) {
+        if (row == null) {
+            return false;
+        }
+        switch (row.state) {
+            case "authorization_pending":
+            case "bridge_starting":
                 return true;
             default:
                 return false;
@@ -81,6 +111,11 @@ public final class ConnectSerialPolicy {
             return false;
         }
         if (pendingConnectUsbPath != null && !pendingConnectUsbPath.isEmpty()) {
+            if (row != null
+                    && pendingConnectUsbPath.equals(row.usbPath)
+                    && isConnectProvisionInFlight(row)) {
+                return true;
+            }
             return false;
         }
         if (row == null) {
@@ -110,7 +145,7 @@ public final class ConnectSerialPolicy {
         if (pendingConnectUsbPath != null && !pendingConnectUsbPath.isEmpty()) {
             return false;
         }
-        return row != null && "candidate".equals(row.state);
+        return mayInitiateConnect(row);
     }
 
     public static boolean showConnectingLabel(

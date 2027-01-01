@@ -56,18 +56,35 @@ public class ConnectSerialPolicyTest {
     }
 
     @Test
-    public void connectButtonOnlyForCandidate() {
+    public void connectButtonForRetryEligibleStates() {
         ManagerStatusIndex.DeviceRow candidate =
                 new ManagerStatusIndex.DeviceRow(
-                        "/p",
-                        "candidate",
-                        "",
-                        "",
-                        "",
-                        "",
-                        null);
+                        "/p", "candidate", "", "", "", "", null);
         assertTrue(ConnectSerialPolicy.showConnectButton(true, null, null, candidate));
         assertFalse(ConnectSerialPolicy.showConnectButton(false, null, null, candidate));
         assertFalse(ConnectSerialPolicy.showConnectButton(true, "/other", null, candidate));
+
+        ManagerStatusIndex.DeviceRow denied =
+                new ManagerStatusIndex.DeviceRow(
+                        "/p", "authorization_denied", "", "", "", "authorization_timeout", null);
+        assertTrue(ConnectSerialPolicy.mayInitiateConnect(denied));
+        assertTrue(ConnectSerialPolicy.showConnectButton(true, null, null, denied));
+
+        ManagerStatusIndex.DeviceRow failed =
+                new ManagerStatusIndex.DeviceRow(
+                        "/p", "failed", "", "", "", "launcher_exit_1", null);
+        assertTrue(ConnectSerialPolicy.showConnectButton(true, null, null, failed));
+        assertTrue(ConnectSerialPolicy.isConnectPollTerminal(failed));
+    }
+
+    @Test
+    public void disconnectDuringConnectingWhenAuthPending() {
+        ManagerStatusIndex.DeviceRow pending =
+                new ManagerStatusIndex.DeviceRow(
+                        "/dev/bus/usb/001/002", "authorization_pending", "", "", "", "", null);
+        assertTrue(
+                ConnectSerialPolicy.showDisconnectButton(
+                        true, "/dev/bus/usb/001/002", null, pending));
+        assertTrue(ConnectSerialPolicy.showConnectingLabel("/dev/bus/usb/001/002", pending.usbPath));
     }
 }

@@ -156,6 +156,7 @@ public final class RuntimeUiCoordinator
     private final ArrayList<String> buildDepsPendingPkgs = new ArrayList<>();
     private int buildDepsInstallTotal;
     private @Nullable String pendingConnectUsbPath;
+    private boolean connectProvisionObservedInFlight;
     private int connectStatusPollCount;
     private @Nullable String pendingDisconnectUsbPath;
     private int disconnectStatusPollCount;
@@ -302,6 +303,7 @@ public final class RuntimeUiCoordinator
 
     private void clearPendingConnect() {
         pendingConnectUsbPath = null;
+        connectProvisionObservedInFlight = false;
         connectStatusPollCount = 0;
         mainHandler.removeCallbacks(connectStatusPoll);
     }
@@ -328,6 +330,16 @@ public final class RuntimeUiCoordinator
             return;
         }
         if (ConnectSerialPolicy.isConnectPollTerminal(row)) {
+            clearPendingConnect();
+            return;
+        }
+        if (ConnectSerialPolicy.isConnectProvisionInFlight(row)) {
+            connectProvisionObservedInFlight = true;
+            return;
+        }
+        if (connectProvisionObservedInFlight
+                && row != null
+                && "candidate".equals(row.state)) {
             clearPendingConnect();
         }
     }
@@ -386,12 +398,15 @@ public final class RuntimeUiCoordinator
             return false;
         }
         ManagerStatusIndex.DeviceRow row = managerIndex.rowForPath(usbPath);
-        if (row == null || !"candidate".equals(row.state) || !managerIndex.managerReachable) {
+        if (row == null
+                || !ConnectSerialPolicy.mayInitiateConnect(row)
+                || !managerIndex.managerReachable) {
             return false;
         }
         String rid = UUID.randomUUID().toString();
         pendingRequestKind = RuntimeConstants.KIND_CONNECT_SERIAL;
         pendingConnectUsbPath = usbPath;
+        connectProvisionObservedInFlight = false;
         connectStatusPollCount = 0;
         transportDispatchOk = RuntimeTransport.dispatchConnectSerial(appContext, rid, usbPath);
         if (!transportDispatchOk) {
@@ -416,7 +431,10 @@ public final class RuntimeUiCoordinator
         if (usbPath == null || !usbPath.startsWith("/dev/bus/usb/")) {
             return false;
         }
-        if (pendingConnectUsbPath != null || pendingDisconnectUsbPath != null) {
+        if (pendingDisconnectUsbPath != null) {
+            return false;
+        }
+        if (pendingConnectUsbPath != null && !usbPath.equals(pendingConnectUsbPath)) {
             return false;
         }
         if (!TermuxRuntimePrerequisites.mayDispatchRuntimeCtl(appContext)) {
