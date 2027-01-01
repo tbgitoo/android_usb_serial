@@ -75,6 +75,7 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
                 @Override
                 public void onReceive(Context context, Intent intent) {
                     refreshEnumeration();
+                    runtimeCoordinator.scheduleStatusOnForegroundUsbEvent();
                 }
             };
 

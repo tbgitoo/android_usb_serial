@@ -53,6 +53,8 @@ public final class RuntimeUiCoordinator
     private static final long TRANSPORT_POLL_MS = 400L;
     private static final long BOOTSTRAP_TIMEOUT_MS = 90_000L;
     private static final long LONG_OP_POLL_MS = 4_000L;
+    /** Coalesce burst attach/detach events into one ctl {@code status} (§4.7). */
+    private static final long USB_STATUS_DEBOUNCE_MS = 400L;
 
     public interface Host {
         void onRuntimeUiUpdate(RuntimeUiState state);
@@ -164,6 +166,13 @@ public final class RuntimeUiCoordinator
                     }
                 }
             };
+    private final Runnable usbStatusDebounce =
+            new Runnable() {
+                @Override
+                public void run() {
+                    dispatchManagerStatusIfRuntimeReady();
+                }
+            };
     private final Runnable transportPoll =
             new Runnable() {
                 @Override
@@ -196,6 +205,7 @@ public final class RuntimeUiCoordinator
         mainHandler.removeCallbacks(transportPoll);
         mainHandler.removeCallbacks(longOpPoll);
         mainHandler.removeCallbacks(bootstrapTimeoutWatch);
+        mainHandler.removeCallbacks(usbStatusDebounce);
     }
 
     public void onResume() {
@@ -674,6 +684,32 @@ public final class RuntimeUiCoordinator
             return;
         }
         dispatchShort("status", RuntimeConstants.KIND_MANAGER_STATUS);
+    }
+
+    /**
+     * USB topology change while activity is resumed: refresh SERIAL STATUS from manager (§4.7).
+     * Debounced; no-op during backend setup or before install probe reports valid.
+     */
+    public void scheduleStatusOnForegroundUsbEvent() {
+        if (!ownsForegroundUi()) {
+            return;
+        }
+        mainHandler.removeCallbacks(usbStatusDebounce);
+        mainHandler.postDelayed(usbStatusDebounce, USB_STATUS_DEBOUNCE_MS);
+    }
+
+    private void dispatchManagerStatusIfRuntimeReady() {
+        if (!ownsForegroundUi()) {
+            return;
+        }
+        if (!TermuxRuntimePrerequisites.mayDispatchRuntimeCtl(appContext)
+                || !RuntimeCtlPresenceGate.isPresent()) {
+            return;
+        }
+        if (!probeAnswered || !probeModel.installationValid) {
+            return;
+        }
+        requestStatus();
     }
 
     /**
