@@ -13,6 +13,7 @@
 
     <queries>
         <package android:name="com.termux" />
+        <package android:name="com.termux.api" />
         <package android:name="org.fdroid.fdroid" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
@@ -135,6 +136,14 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="com.tb.serialusbmanager.transport.SERIALUSB_TERMUX_RESPONSE" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".runtime.TermuxRunCommandProbeReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.tb.serialusbmanager.runtime.TERMUX_RUN_COMMAND_PROBE_RESULT" />
             </intent-filter>
         </receiver>
 

@@ -65,7 +65,13 @@
     <string name="backend_setup_intro_optional">The backend is optional — USB descriptors in this app work without it.\n\nWith the backend installed, serial-capable USB devices can expose serial ports in Termux, similar to desktop systems (Windows, macOS, Linux). You get manager status, bridge PTYs, and one-tap provisioning here.</string>
     <string name="backend_setup_step_fdroid">Next: install the F-Droid app (the store). A browser page opens so you can download the F-Droid installer. Return here afterward.</string>
     <string name="backend_setup_step_termux">Next: install Termux from F-Droid (opens in its own window). When finished, open Recents and tap SerialUSBManager — avoid Back through an old browser page.</string>
-    <string name="backend_setup_message_run_command">Next: grant SerialUSBManager the Run Command permission (in Termux: allow external apps; in Android: this app’s App info → additional permissions). Then use Install to provision the native USB runtime.</string>
+    <string name="backend_setup_message_run_command">Next: grant SerialUSBManager the Run Command permission in Android (App info → Additional permissions → Run Command). Then return here.</string>
+    <string name="backend_setup_step_allow_external_apps">Android Run Command is granted, but Termux must allow external apps.\n\n1. Open Termux.\n2. Run: mkdir -p ~/.termux\n3. Edit ~/.termux/termux.properties (create the file if needed).\n4. Add a line: allow-external-apps=true\n5. Force-stop Termux (App info → Force stop) and open it again.\n6. Return to SerialUSBManager.\n\nThis is a one-time Termux setting, not a USB runtime failure.</string>
+    <string name="backend_setup_step_transport_checking">Checking whether Termux accepts Run Command from this app…\n\nIf you just changed Termux settings, wait a moment or tap Retry check. When Termux is ready, the next step appears automatically.</string>
+    <string name="backend_setup_retry_termux_check">Retry check</string>
+    <string name="backend_setup_step_termux_api">Next: install the Termux:API companion app from F-Droid (opens in its own window). This APK talks to Android USB when the manager opens serial devices; the main Termux app alone is not enough.\n\nAfter installing Termux:API, open Termux and run: pkg install termux-api\n\nReturn here when both are installed.</string>
+    <string name="backend_setup_install_termux_api_fdroid">Install Termux:API (F-Droid)</string>
+    <string name="backend_setup_open_termux">Open Termux</string>
     <string name="backend_setup_install_fdroid">Get F-Droid</string>
     <string name="backend_setup_install_termux_fdroid">Install Termux (F-Droid)</string>
     <string name="backend_setup_fdroid_open_failed">Could not open Termux in F-Droid. Open F-Droid manually and search for Termux.</string>

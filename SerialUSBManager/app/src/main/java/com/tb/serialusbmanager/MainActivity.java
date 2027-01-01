@@ -160,7 +160,7 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
         if (runtimeUiState != null && runtimeUiState.probe.installationValid) {
             return;
         }
-        if (!TermuxRuntimePrerequisites.canUseRunCommand(this)) {
+        if (!TermuxRuntimePrerequisites.backendSetupComplete(this)) {
             BackendSetupDialogs.showInstallBackendPrerequisite(this);
             return;
         }
@@ -173,7 +173,7 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
     }
 
     private void bindRuntimePanel(RuntimeUiCoordinator.RuntimeUiState state) {
-        boolean backendPrereq = !TermuxRuntimePrerequisites.canUseRunCommand(this);
+        boolean backendPrereq = !TermuxRuntimePrerequisites.backendSetupComplete(this);
 
         if (backendPrereq) {
             runtimeInstallView.setText(R.string.runtime_backend_not_installed);

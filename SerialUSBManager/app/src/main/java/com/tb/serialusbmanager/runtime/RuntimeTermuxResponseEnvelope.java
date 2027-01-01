@@ -47,7 +47,8 @@ public final class RuntimeTermuxResponseEnvelope {
     public static boolean isKnownKind(String kind) {
         return RuntimeConstants.KIND_MANAGER_STATUS.equals(kind)
                 || RuntimeConstants.KIND_RUNTIME_RESULT.equals(kind)
-                || RuntimeConstants.KIND_OPERATION_RECORD.equals(kind);
+                || RuntimeConstants.KIND_OPERATION_RECORD.equals(kind)
+                || RuntimeConstants.KIND_TRANSPORT_PING.equals(kind);
     }
 
     public static final class Parsed {

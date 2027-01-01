@@ -10,12 +10,18 @@ public final class TermuxRuntimePrerequisites {
 
     public static final String FDROID_PACKAGE = "org.fdroid.fdroid";
     public static final String TERMUX_PACKAGE = "com.termux";
+    public static final String TERMUX_API_PACKAGE = "com.termux.api";
+    public static final String TERMUX_API_FDROID_HTTPS =
+            "https://f-droid.org/packages/" + TERMUX_API_PACKAGE + "/";
     public static final String PERMISSION_RUN_COMMAND = "com.termux.permission.RUN_COMMAND";
 
     public enum BlockReason {
         FDROID_NOT_INSTALLED,
         TERMUX_NOT_INSTALLED,
         RUN_COMMAND_NOT_GRANTED,
+        TERMUX_TRANSPORT_CHECKING,
+        TERMUX_ALLOW_EXTERNAL_APPS_DISABLED,
+        TERMUX_API_NOT_INSTALLED,
         NONE
     }
 
@@ -30,6 +36,15 @@ public final class TermuxRuntimePrerequisites {
         return isPackageInstalled(context, TERMUX_PACKAGE);
     }
 
+    public static boolean isTermuxApiAppInstalled(Context context) {
+        return isPackageInstalled(context, TERMUX_API_PACKAGE);
+    }
+
+    /** All staged Install-backend prerequisites satisfied (independent of native runtime install). */
+    public static boolean backendSetupComplete(Context context) {
+        return blockReason(context) == BlockReason.NONE;
+    }
+
     private static boolean isPackageInstalled(Context context, String packageName) {
         if (context == null) {
             return false;
@@ -39,12 +54,11 @@ public final class TermuxRuntimePrerequisites {
             pm.getPackageInfo(packageName, 0);
             return true;
         } catch (PackageManager.NameNotFoundException e) {
-            // Fallback when package visibility / queries lag (should not replace manifest <queries>).
             return pm.getLaunchIntentForPackage(packageName) != null;
         }
     }
 
-    public static boolean isRunCommandGranted(Context context) {
+    public static boolean isRunCommandPermissionGranted(Context context) {
         if (context == null) {
             return false;
         }
@@ -52,11 +66,29 @@ public final class TermuxRuntimePrerequisites {
                 == PackageManager.PERMISSION_GRANTED;
     }
 
-    public static boolean canUseRunCommand(Context context) {
-        return isTermuxInstalled(context) && isRunCommandGranted(context);
+    /** Termux installed and APK {@code RUN_COMMAND} granted (transport gate may still be open). */
+    public static boolean maySendRunCommandToTermux(Context context) {
+        return isTermuxInstalled(context) && isRunCommandPermissionGranted(context);
     }
 
-    /** First missing prerequisite: F-Droid (if Termux missing) → Termux → RUN_COMMAND. */
+    /**
+     * Avoid ctl dispatch only when the PI probe already proved {@code allow-external-apps} is off
+     * (stops Termux policy error spam).
+     */
+    public static boolean shouldSuppressRunCommandDispatch(Context context) {
+        return !maySendRunCommandToTermux(context)
+                || TermuxTransportGate.isAllowExternalAppsIssue();
+    }
+
+    /** APK permission + Termux accepts external RUN_COMMAND ( {@code allow-external-apps} ). */
+    public static boolean canUseRunCommand(Context context) {
+        return maySendRunCommandToTermux(context) && TermuxTransportGate.isReady();
+    }
+
+    /**
+     * First missing prerequisite: F-Droid (if Termux missing) → Termux → APK permission → Termux
+     * transport gate → Termux:API companion app.
+     */
     public static BlockReason blockReason(Context context) {
         if (!isTermuxInstalled(context)) {
             if (!isFdroidInstalled(context)) {
@@ -64,8 +96,18 @@ public final class TermuxRuntimePrerequisites {
             }
             return BlockReason.TERMUX_NOT_INSTALLED;
         }
-        if (!isRunCommandGranted(context)) {
+        if (!isRunCommandPermissionGranted(context)) {
             return BlockReason.RUN_COMMAND_NOT_GRANTED;
+        }
+        TermuxTransportGate.State gate = TermuxTransportGate.getState();
+        if (gate == TermuxTransportGate.State.ALLOW_EXTERNAL_APPS_DISABLED) {
+            return BlockReason.TERMUX_ALLOW_EXTERNAL_APPS_DISABLED;
+        }
+        if (!TermuxTransportGate.isReady()) {
+            return BlockReason.TERMUX_TRANSPORT_CHECKING;
+        }
+        if (!isTermuxApiAppInstalled(context)) {
+            return BlockReason.TERMUX_API_NOT_INSTALLED;
         }
         return BlockReason.NONE;
     }

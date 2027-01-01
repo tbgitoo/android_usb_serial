@@ -10,6 +10,7 @@ import androidx.appcompat.app.AlertDialog;
 
 import com.tb.serialusbmanager.R;
 import com.tb.serialusbmanager.runtime.TermuxRuntimePrerequisites;
+import com.tb.serialusbmanager.runtime.TermuxTransportGate;
 
 /** Prerequisite UX before runtime ctl / provisioning can run. */
 public final class BackendSetupDialogs {
@@ -49,6 +50,22 @@ public final class BackendSetupDialogs {
                 actionRes = R.string.backend_setup_open_app_settings;
                 action = () -> openThisAppSettings(context);
                 break;
+            case TERMUX_ALLOW_EXTERNAL_APPS_DISABLED:
+                actionRes = R.string.backend_setup_open_termux;
+                action = () -> openTermuxApp(context);
+                break;
+            case TERMUX_TRANSPORT_CHECKING:
+                actionRes = R.string.backend_setup_retry_termux_check;
+                action = () -> {
+                    TermuxTransportGate.prepareRecheckOnResume();
+                    TermuxTransportGate.requestProbeIfNeeded(context.getApplicationContext());
+                    TransportCheckRetry.notifyRetryRequested();
+                };
+                break;
+            case TERMUX_API_NOT_INSTALLED:
+                actionRes = R.string.backend_setup_install_termux_api_fdroid;
+                action = () -> openTermuxApiInFdroidApp(context);
+                break;
             case NONE:
             default:
                 return;
@@ -69,8 +86,23 @@ public final class BackendSetupDialogs {
                 return R.string.backend_setup_step_termux;
             case RUN_COMMAND_NOT_GRANTED:
                 return R.string.backend_setup_message_run_command;
+            case TERMUX_ALLOW_EXTERNAL_APPS_DISABLED:
+                return R.string.backend_setup_step_allow_external_apps;
+            case TERMUX_TRANSPORT_CHECKING:
+                return R.string.backend_setup_step_transport_checking;
+            case TERMUX_API_NOT_INSTALLED:
+                return R.string.backend_setup_step_termux_api;
             default:
                 return R.string.backend_setup_step_termux;
+        }
+    }
+
+    private static void openTermuxApp(Context context) {
+        Intent launch =
+                context.getPackageManager()
+                        .getLaunchIntentForPackage(TermuxRuntimePrerequisites.TERMUX_PACKAGE);
+        if (launch != null) {
+            ExternalAppLaunch.startView(context, launch);
         }
     }
 
@@ -81,17 +113,45 @@ public final class BackendSetupDialogs {
             Toast.makeText(context, R.string.backend_setup_fdroid_open_failed, Toast.LENGTH_LONG).show();
             return;
         }
-        toastReturnHint(context);
+        toastSeparateWindowHint(context);
+    }
+
+    private static void openTermuxApiInFdroidApp(Context context) {
+        String api = TermuxRuntimePrerequisites.TERMUX_API_PACKAGE;
+        String https = TermuxRuntimePrerequisites.TERMUX_API_FDROID_HTTPS;
+        String fdroid = TermuxRuntimePrerequisites.FDROID_PACKAGE;
+        if (tryView(context, Uri.parse(https), fdroid, Intent.CATEGORY_BROWSABLE)) {
+            toastSeparateWindowHint(context);
+            return;
+        }
+        if (tryView(context, Uri.parse("fdroid.app:" + api), fdroid, null)) {
+            toastSeparateWindowHint(context);
+            return;
+        }
+        if (tryView(context, Uri.parse("market://details?id=" + api), fdroid, null)) {
+            toastSeparateWindowHint(context);
+            return;
+        }
+        if (tryView(
+                context, Uri.parse("https://f-droid.org/app/" + api), fdroid, Intent.CATEGORY_BROWSABLE)) {
+            toastSeparateWindowHint(context);
+            return;
+        }
+        if (tryView(context, Uri.parse(https), null, Intent.CATEGORY_BROWSABLE)) {
+            toastSeparateWindowHint(context);
+            return;
+        }
+        Toast.makeText(context, R.string.backend_setup_fdroid_open_failed, Toast.LENGTH_LONG).show();
     }
 
     private static void openTermuxInFdroidApp(Context context) {
         String fdroid = TermuxRuntimePrerequisites.FDROID_PACKAGE;
         if (tryView(context, Uri.parse(TERMUX_FDROID_HTTPS), fdroid, Intent.CATEGORY_BROWSABLE)) {
-            toastReturnHint(context);
+            toastSeparateWindowHint(context);
             return;
         }
         if (tryView(context, Uri.parse("fdroid.app:" + TERMUX_PACKAGE), fdroid, null)) {
-            toastReturnHint(context);
+            toastSeparateWindowHint(context);
             return;
         }
         if (tryView(
@@ -99,7 +159,7 @@ public final class BackendSetupDialogs {
                 Uri.parse("market://details?id=" + TERMUX_PACKAGE),
                 fdroid,
                 null)) {
-            toastReturnHint(context);
+            toastSeparateWindowHint(context);
             return;
         }
         if (tryView(
@@ -107,11 +167,11 @@ public final class BackendSetupDialogs {
                 Uri.parse("https://f-droid.org/app/" + TERMUX_PACKAGE),
                 fdroid,
                 Intent.CATEGORY_BROWSABLE)) {
-            toastReturnHint(context);
+            toastSeparateWindowHint(context);
             return;
         }
         if (tryView(context, Uri.parse(TERMUX_FDROID_HTTPS), null, Intent.CATEGORY_BROWSABLE)) {
-            toastReturnHint(context);
+            toastSeparateWindowHint(context);
             return;
         }
         Toast.makeText(context, R.string.backend_setup_fdroid_open_failed, Toast.LENGTH_LONG).show();
@@ -137,12 +197,10 @@ public final class BackendSetupDialogs {
         if (!ExternalAppLaunch.startView(context, intent)) {
             Toast.makeText(context, R.string.backend_setup_fdroid_open_failed, Toast.LENGTH_LONG)
                     .show();
-            return;
         }
-        toastReturnHint(context);
     }
 
-    private static void toastReturnHint(Context context) {
+    private static void toastSeparateWindowHint(Context context) {
         Toast.makeText(context, R.string.backend_setup_return_hint, Toast.LENGTH_LONG).show();
     }
 }

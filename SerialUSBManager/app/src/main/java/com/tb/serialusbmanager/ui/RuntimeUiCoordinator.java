@@ -11,6 +11,8 @@ import com.tb.serialusbmanager.runtime.RuntimeLastState;
 import com.tb.serialusbmanager.runtime.RuntimeTransport;
 import com.tb.serialusbmanager.runtime.RuntimeUiNotifier;
 import com.tb.serialusbmanager.runtime.TermuxRuntimePrerequisites;
+import com.tb.serialusbmanager.runtime.TermuxTransportGate;
+import com.tb.serialusbmanager.runtime.TermuxTransportPing;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -18,7 +20,7 @@ import org.json.JSONObject;
 import java.util.UUID;
 
 /** I4: Termux runtime requests, correlation, and refresh scheduling. */
-public final class RuntimeUiCoordinator implements RuntimeUiNotifier.Listener {
+public final class RuntimeUiCoordinator implements RuntimeUiNotifier.Listener, TransportCheckRetry.Listener {
 
     private static final String TAG = "RuntimeUiCoord";
     private static final String PREFS = "serialusb_runtime_ui";
@@ -73,6 +75,7 @@ public final class RuntimeUiCoordinator implements RuntimeUiNotifier.Listener {
     private long lastStatusWallMs;
     private String pendingRequestKind = "";
     private boolean resumed;
+    private boolean transportGateCtlInFlight;
     private final Runnable periodicRefresh =
             new Runnable() {
                 @Override
@@ -107,12 +110,31 @@ public final class RuntimeUiCoordinator implements RuntimeUiNotifier.Listener {
     public void onResume() {
         resumed = true;
         RuntimeUiNotifier.setListener(this);
+        TransportCheckRetry.setListener(this);
+        TermuxTransportGate.setStateListener(this::onTransportGateChanged);
+        transportGateCtlInFlight = false;
         mainHandler.post(periodicRefresh);
-        if (!TermuxRuntimePrerequisites.canUseRunCommand(appContext)) {
+        TermuxRuntimePrerequisites.BlockReason reason =
+                TermuxRuntimePrerequisites.blockReason(appContext);
+        if (reason == TermuxRuntimePrerequisites.BlockReason.FDROID_NOT_INSTALLED
+                || reason == TermuxRuntimePrerequisites.BlockReason.TERMUX_NOT_INSTALLED
+                || reason == TermuxRuntimePrerequisites.BlockReason.RUN_COMMAND_NOT_GRANTED) {
+            TermuxTransportGate.reset();
             transportDispatchOk = false;
             transportMessage = "";
             publish();
             maybeOfferFirstLaunchSetup();
+            return;
+        }
+        TermuxTransportGate.prepareRecheckOnResume();
+        TermuxTransportGate.requestProbeIfNeeded(appContext);
+        if (!TermuxRuntimePrerequisites.backendSetupComplete(appContext)) {
+            transportDispatchOk = false;
+            transportMessage = "";
+            publish();
+            if (!TermuxRuntimePrerequisites.shouldSuppressRunCommandDispatch(appContext)) {
+                requestTransportGateConfirm();
+            }
             return;
         }
         requestProbe();
@@ -120,9 +142,38 @@ public final class RuntimeUiCoordinator implements RuntimeUiNotifier.Listener {
         maybeOfferFirstLaunchSetup();
     }
 
+    private void onTransportGateChanged() {
+        if (!resumed) {
+            return;
+        }
+        if (TermuxTransportGate.isReady()) {
+            if (TermuxRuntimePrerequisites.backendSetupComplete(appContext)) {
+                requestProbe();
+                queryOperationRecord();
+                maybeOfferFirstLaunchSetup();
+            } else {
+                publish();
+            }
+            return;
+        }
+        if (!TermuxRuntimePrerequisites.shouldSuppressRunCommandDispatch(appContext)) {
+            requestTransportGateConfirm();
+        }
+        publish();
+    }
+
+    @Override
+    public void onTransportCheckRetryRequested() {
+        transportGateCtlInFlight = false;
+        TermuxTransportGate.requestProbeIfNeeded(appContext);
+        requestTransportGateConfirm();
+    }
+
     public void onPause() {
         resumed = false;
         RuntimeUiNotifier.setListener(null);
+        TransportCheckRetry.setListener(null);
+        TermuxTransportGate.setStateListener(null);
         mainHandler.removeCallbacks(periodicRefresh);
         mainHandler.removeCallbacks(transportPoll);
     }
@@ -134,7 +185,27 @@ public final class RuntimeUiCoordinator implements RuntimeUiNotifier.Listener {
     }
 
     public void requestProbe() {
-        dispatchShort("probe", RuntimeConstants.KIND_RUNTIME_RESULT);
+        dispatchShort("probe", RuntimeConstants.KIND_RUNTIME_RESULT, false);
+    }
+
+    /** ctl {@code probe} when PI transport check is inconclusive (no gate required). */
+    private void requestTransportGateConfirm() {
+        if (TermuxTransportGate.isReady() || transportGateCtlInFlight) {
+            return;
+        }
+        transportGateCtlInFlight = true;
+        String rid = UUID.randomUUID().toString();
+        pendingRequestKind = RuntimeConstants.KIND_TRANSPORT_PING;
+        transportDispatchOk = TermuxTransportPing.dispatch(appContext, rid);
+        if (!transportDispatchOk) {
+            transportGateCtlInFlight = false;
+            transportMessage = "Termux RUN_COMMAND unavailable";
+            publish();
+        } else {
+            transportMessage = "";
+            mainHandler.removeCallbacks(transportPoll);
+            mainHandler.post(transportPoll);
+        }
     }
 
     public void requestStatus() {
@@ -162,7 +233,15 @@ public final class RuntimeUiCoordinator implements RuntimeUiNotifier.Listener {
     }
 
     private void dispatchShort(String op, String expectedKind) {
-        if (!TermuxRuntimePrerequisites.canUseRunCommand(appContext)) {
+        dispatchShort(op, expectedKind, false);
+    }
+
+    private void dispatchShort(String op, String expectedKind, boolean forTransportGateOnly) {
+        boolean allowed =
+                forTransportGateOnly
+                        ? !TermuxRuntimePrerequisites.shouldSuppressRunCommandDispatch(appContext)
+                        : TermuxRuntimePrerequisites.canUseRunCommand(appContext);
+        if (!allowed) {
             transportDispatchOk = false;
             transportMessage = "";
             publish();
@@ -172,6 +251,9 @@ public final class RuntimeUiCoordinator implements RuntimeUiNotifier.Listener {
         pendingRequestKind = expectedKind;
         transportDispatchOk = RuntimeTransport.dispatchShortCtl(appContext, rid, op);
         if (!transportDispatchOk) {
+            if (forTransportGateOnly) {
+                transportGateCtlInFlight = false;
+            }
             transportMessage = "Termux RUN_COMMAND unavailable";
             publish();
         } else {
@@ -209,12 +291,24 @@ public final class RuntimeUiCoordinator implements RuntimeUiNotifier.Listener {
     @Override
     public void onRuntimeStateChanged(RuntimeLastState.Snapshot snapshot) {
         if (snapshot.transportOutcome == RuntimeLastState.TransportOutcome.TIMEOUT_UNKNOWN) {
+            transportGateCtlInFlight = false;
             transportMessage = "Status request timeout (transport unknown)";
             publish();
             return;
         }
         if (snapshot.transportOutcome != RuntimeLastState.TransportOutcome.RECEIVED) {
             return;
+        }
+        if (RuntimeConstants.KIND_TRANSPORT_PING.equals(snapshot.kind) && snapshot.ok) {
+            TermuxTransportGate.markReadyFromSuccessfulRunCommand();
+            transportGateCtlInFlight = false;
+            transportMessage = "";
+            publish();
+            return;
+        }
+        if (!TermuxTransportGate.isReady()) {
+            TermuxTransportGate.markReadyFromSuccessfulRunCommand();
+            transportGateCtlInFlight = false;
         }
         try {
             if (RuntimeConstants.KIND_MANAGER_STATUS.equals(snapshot.kind) && snapshot.ok

@@ -18,6 +18,8 @@ public final class RuntimeConstants {
     public static final String KIND_MANAGER_STATUS = "manager_status";
     public static final String KIND_RUNTIME_RESULT = "runtime_result";
     public static final String KIND_OPERATION_RECORD = "operation_record";
+    /** Termux → APK after {@code bash} {@code am broadcast} transport gate check (no ctl required). */
+    public static final String KIND_TRANSPORT_PING = "transport_ping";
 
     public static final String ACTION_REQUEST_MANAGER_STATUS =
             "com.tb.serialusbmanager.runtime.REQUEST_MANAGER_STATUS";
