@@ -56,6 +56,8 @@ public class RuntimeTermuxResponseEnvelopeTest {
     @Test
     public void knownKinds() {
         assertTrue(RuntimeTermuxResponseEnvelope.isKnownKind(RuntimeConstants.KIND_MANAGER_STATUS));
+        assertTrue(RuntimeTermuxResponseEnvelope.isKnownKind(RuntimeConstants.KIND_CONNECT_SERIAL));
+        assertTrue(RuntimeTermuxResponseEnvelope.isKnownKind(RuntimeConstants.KIND_DISCONNECT_SERIAL));
         assertFalse(RuntimeTermuxResponseEnvelope.isKnownKind("bootstrap_result"));
     }
 }

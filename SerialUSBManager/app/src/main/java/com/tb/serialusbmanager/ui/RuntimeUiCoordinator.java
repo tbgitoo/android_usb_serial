@@ -427,6 +427,8 @@ public final class RuntimeUiCoordinator
             return false;
         }
         transportMessage = "";
+        scheduleConnectStatusPoll();
+        requestStatus();
         mainHandler.removeCallbacks(transportPoll);
         mainHandler.post(transportPoll);
         publish();
@@ -467,9 +469,10 @@ public final class RuntimeUiCoordinator
             return false;
         }
         transportMessage = "";
+        scheduleDisconnectStatusPoll();
+        requestStatus();
         mainHandler.removeCallbacks(transportPoll);
         mainHandler.post(transportPoll);
-        scheduleDisconnectStatusPoll();
         publish();
         return true;
     }
