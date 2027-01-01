@@ -185,13 +185,19 @@ def ipc_call(method, params, timeout=8.0):
 
 
 def fetch_manager_status():
-    ping, e1 = ipc_call("PING", {})
+    ping, e1 = ipc_call("PING", {}, timeout=5.0)
     if e1:
-        return False, e1
+        err = dict(e1)
+        if not os.path.exists(sock_path):
+            err["code"] = "manager_not_running"
+            err["message"] = "manager.sock missing (start android_usb_serial_manager)"
+        elif "refused" in str(err.get("message", "")).lower():
+            err["code"] = "manager_not_running"
+        return False, err
     gs, e2 = ipc_call("GET_STATUS", {}, timeout=20.0)
     if e2:
         return False, e2
-    lp, e3 = ipc_call("LIST_PORTS", {"provision": False}, timeout=20.0)
+    lp, e3 = ipc_call("LIST_PORTS", {"provision": False}, timeout=15.0)
     if e3:
         return False, e3
     return True, {"ping": ping, "get_status": gs, "list_ports": lp}
@@ -313,6 +319,7 @@ if op == "connect_serial":
     resp, ipc_err = ipc_call(
         "LIST_PORTS",
         {"provision": True, "usb_path": usb_path, "provision_batch": batch},
+        timeout=120.0,
     )
     if ipc_err:
         finish_short("connect_serial", False, error=ipc_err)

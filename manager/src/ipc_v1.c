@@ -386,8 +386,12 @@ int ipc_dispatch_client_request(const ipc_request_t *req, char *out_buf, size_t 
         return ipc_format_ping_ok(out_buf, out_buflen, req->id, uptime);
     }
     if (strcmp(req->method, "GET_STATUS") == 0) {
-        /* APK {@code status} / GUI refresh: ingest current USB topology before exporting devices[]. */
-        stage1_refresh_drain_before_snapshot();
+        /* Do not block up to 15s on Stage-1 while provision/auth is in flight (I5 connect). */
+        if (device_state_count_pending_summary() > 0) {
+            stage1_refresh_kick();
+        } else {
+            stage1_refresh_drain_before_snapshot();
+        }
         device_snapshot_t snap;
         device_state_get_snapshot(&snap);
         const char *filter = (req->has_usb_path && req->usb_path[0] != '\0') ? req->usb_path : NULL;
@@ -433,9 +437,6 @@ int ipc_dispatch_client_request(const ipc_request_t *req, char *out_buf, size_t 
             stage1_refresh_kick();
             provision_request_batch_target(batch, target);
             provision_tick();
-        } else {
-            /* status bundle: match GET_STATUS freshness before exporting ports[]. */
-            stage1_refresh_drain_before_snapshot();
         }
         device_snapshot_t snap;
         device_state_get_snapshot(&snap);

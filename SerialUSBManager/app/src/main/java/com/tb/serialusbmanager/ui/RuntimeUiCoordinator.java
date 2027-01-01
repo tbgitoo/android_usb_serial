@@ -177,13 +177,17 @@ public final class RuntimeUiCoordinator
     private @Nullable Set<String> usbPathsAwaitingManagerRecord;
     private int usbIngestPollCount;
     private int usbHostStatusBurstRemaining;
+    /** True until Termux acks {@code connect_serial} LIST_PORTS (avoid parallel {@code status} drain). */
+    private boolean connectSerialAwaitingAck;
     /** Termux USB grant may survive user Disconnect until physical unplug (APK hint only). */
     private final HashSet<String> termuxAuthLikelyUntilUnplug = new HashSet<>();
     private final Runnable connectStatusPoll =
             new Runnable() {
                 @Override
                 public void run() {
-                    if (!ownsForegroundUi() || pendingConnectUsbPath == null) {
+                    if (!ownsForegroundUi()
+                            || pendingConnectUsbPath == null
+                            || connectSerialAwaitingAck) {
                         return;
                     }
                     connectStatusPollCount++;
@@ -285,6 +289,11 @@ public final class RuntimeUiCoordinator
                     if (!ownsForegroundUi() || usbHostStatusBurstRemaining <= 0) {
                         return;
                     }
+                    if (connectSerialAwaitingAck
+                            || pendingConnectUsbPath != null
+                            || pendingDisconnectUsbPath != null) {
+                        return;
+                    }
                     dispatchManagerStatusIfRuntimeReady();
                     usbHostStatusBurstRemaining--;
                     if (usbHostStatusBurstRemaining > 0 && ownsForegroundUi()) {
@@ -328,11 +337,13 @@ public final class RuntimeUiCoordinator
         mainHandler.removeCallbacks(usbIngestStatusPoll);
         mainHandler.removeCallbacks(connectStatusPoll);
         mainHandler.removeCallbacks(disconnectStatusPoll);
+        mainHandler.removeCallbacks(usbHostStatusBurstPoll);
         usbPathsAwaitingManagerRecord = null;
         usbIngestPollCount = 0;
     }
 
     private void clearPendingConnect() {
+        connectSerialAwaitingAck = false;
         pendingConnectUsbPath = null;
         connectProvisionObservedInFlight = false;
         pendingConnectStartedMs = 0L;
@@ -364,6 +375,11 @@ public final class RuntimeUiCoordinator
 
     private void evaluateConnectProgress() {
         if (pendingConnectUsbPath == null) {
+            return;
+        }
+        if (!connectSerialAwaitingAck && !managerIndex.managerReachable) {
+            clearPendingConnect();
+            transportMessage = "Manager unreachable during connect";
             return;
         }
         long now = System.currentTimeMillis();
@@ -464,6 +480,7 @@ public final class RuntimeUiCoordinator
         connectProvisionObservedInFlight = false;
         pendingConnectStartedMs = System.currentTimeMillis();
         connectStatusPollCount = 0;
+        connectSerialAwaitingAck = true;
         transportDispatchOk = RuntimeTransport.dispatchConnectSerial(appContext, rid, usbPath);
         if (!transportDispatchOk) {
             clearPendingConnect();
@@ -472,8 +489,6 @@ public final class RuntimeUiCoordinator
             return false;
         }
         transportMessage = "";
-        scheduleConnectStatusPoll();
-        requestStatus();
         mainHandler.removeCallbacks(transportPoll);
         mainHandler.post(transportPoll);
         publish();
@@ -1046,8 +1061,11 @@ public final class RuntimeUiCoordinator
         if (!ownsForegroundUi()) {
             return;
         }
-        clearPendingConnect();
-        clearPendingDisconnect();
+        if (connectSerialAwaitingAck
+                || pendingConnectUsbPath != null
+                || pendingDisconnectUsbPath != null) {
+            return;
+        }
         mainHandler.removeCallbacks(usbHostStatusBurstPoll);
         usbHostStatusBurstRemaining = USB_HOST_STATUS_BURST_MAX;
         dispatchManagerStatusIfRuntimeReady();
@@ -1064,6 +1082,8 @@ public final class RuntimeUiCoordinator
             return;
         }
         if (usbPaths == null || usbPaths.isEmpty()) {
+            clearPendingConnect();
+            clearPendingDisconnect();
             usbPathsAwaitingManagerRecord = null;
             usbIngestPollCount = 0;
             termuxAuthLikelyUntilUnplug.clear();
@@ -1072,8 +1092,12 @@ public final class RuntimeUiCoordinator
             return;
         }
         termuxAuthLikelyUntilUnplug.retainAll(usbPaths);
-        clearPendingConnect();
-        clearPendingDisconnect();
+        if (pendingConnectUsbPath != null && !usbPaths.contains(pendingConnectUsbPath)) {
+            clearPendingConnect();
+        }
+        if (pendingDisconnectUsbPath != null && !usbPaths.contains(pendingDisconnectUsbPath)) {
+            clearPendingDisconnect();
+        }
         usbPathsAwaitingManagerRecord = new HashSet<>(usbPaths);
         usbIngestPollCount = 0;
         mainHandler.removeCallbacks(usbIngestStatusPoll);
@@ -1123,6 +1147,12 @@ public final class RuntimeUiCoordinator
         }
         if (!probeAnswered || !probeModel.installationValid) {
             requestProbe();
+            return;
+        }
+        if (connectSerialAwaitingAck) {
+            return;
+        }
+        if (pendingConnectUsbPath != null || pendingDisconnectUsbPath != null) {
             return;
         }
         requestStatus();
@@ -1630,6 +1660,7 @@ public final class RuntimeUiCoordinator
         }
         try {
             if (RuntimeConstants.KIND_CONNECT_SERIAL.equals(snapshot.kind)) {
+                connectSerialAwaitingAck = false;
                 if (snapshot.ok) {
                     transportMessage = "";
                     scheduleConnectStatusPoll();
@@ -1728,12 +1759,15 @@ public final class RuntimeUiCoordinator
                 JSONObject wrapper = new JSONObject(snapshot.resultJson);
                 JSONObject opRec = wrapper.optJSONObject("op_record");
                 if (opRec != null) {
+                    String op = opRec.optString("op", "");
                     String st = opRec.optString("state", "");
                     boolean terminalSuccess = "succeeded".equals(st);
                     boolean terminalFailed = "failed".equals(st);
                     boolean wasLongOp = longOpInFlight;
                     longOpInFlight = RuntimeControlPolicy.longOpInFlight(st);
-                    provisionSummary = formatOpRecord(opRec);
+                    if (!"status".equals(op)) {
+                        provisionSummary = formatOpRecord(opRec);
+                    }
                     if (terminalSuccess && wasLongOp) {
                         stopLongOpPolling();
                         completeNativeInstallUi(true, null);
@@ -1748,8 +1782,21 @@ public final class RuntimeUiCoordinator
                 }
             } else if (!snapshot.ok && snapshot.errorCode != null) {
                 if (RuntimeConstants.KIND_MANAGER_STATUS.equals(snapshot.kind)) {
-                    transportMessage = "Manager unreachable";
                     managerIndex = ManagerStatusIndex.empty();
+                    if (probeAnswered
+                            && probeModel.installationValid
+                            && !probeModel.managerPingOk) {
+                        transportMessage =
+                                appContext.getString(R.string.runtime_manager_stopped);
+                    } else if (probeModel.staleSocketSuspected) {
+                        transportMessage =
+                                appContext.getString(R.string.runtime_manager_stale_socket);
+                    } else if ("manager_not_running".equals(snapshot.errorCode)) {
+                        transportMessage =
+                                appContext.getString(R.string.runtime_manager_stopped);
+                    } else {
+                        transportMessage = "Manager unreachable";
+                    }
                 } else {
                     transportMessage = snapshot.errorCode;
                 }
@@ -1979,12 +2026,25 @@ public final class RuntimeUiCoordinator
                         managerIndex.managerReachable,
                         TermuxRuntimePrerequisites.mayInvokeInstalledRuntimeCtl(appContext),
                         longOpInFlight);
+        String displayTransport = transportMessage;
+        if (probeModel.managerPingOk
+                && managerIndex.managerReachable
+                && displayTransport != null
+                && !displayTransport.isEmpty()) {
+            if ("Manager unreachable".equals(displayTransport)
+                    || displayTransport.equals(
+                            appContext.getString(R.string.runtime_manager_stopped))
+                    || displayTransport.equals(
+                            appContext.getString(R.string.runtime_manager_stale_socket))) {
+                displayTransport = "";
+            }
+        }
         RuntimeUiState state =
                 new RuntimeUiState(
                         probeModel,
                         managerIndex,
                         install,
-                        transportMessage,
+                        displayTransport,
                         provisionSummary,
                         longOpInFlight,
                         lastStatusWallMs,

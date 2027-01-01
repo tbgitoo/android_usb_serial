@@ -732,13 +732,18 @@ def install_or_repair(p: Dict[str, str], repair: bool, op_cb) -> Tuple[bool, dic
             return False, {"code": "post_install_verify_failed", "verify": ver2}
         manifest = build_manifest(p, pin, activation)
         atomic_write_json(p["manifest"], manifest, 0o600)
-        if manager_stopped_for_repair:
+        if not manager_running(p["sock"]):
             op_cb("start_manager", {})
             started, start_body = start_manager_process(p)
             if started:
-                activation["manager"] = "restarted_after_repair"
+                if manager_stopped_for_repair:
+                    activation["manager"] = "restarted_after_repair"
+                elif start_body.get("started"):
+                    activation["manager"] = "started_after_install"
+                else:
+                    activation["manager"] = "already_running"
             else:
-                activation["manager"] = "stopped_restart_failed"
+                activation["manager"] = "start_failed"
                 activation["manager_start_error"] = start_body
         result = {
             "installed": True,

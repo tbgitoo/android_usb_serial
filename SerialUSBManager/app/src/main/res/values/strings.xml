@@ -26,7 +26,8 @@
     <string name="runtime_transport_unavailable">Termux / RUN_COMMAND unavailable</string>
     <string name="runtime_backend_not_installed">Backend: optional (not configured)</string>
     <string name="runtime_manager_up">Manager: reachable (PING)</string>
-    <string name="runtime_manager_stopped">Manager: stopped</string>
+    <string name="runtime_manager_stopped">Manager: stopped — tap Start manager</string>
+    <string name="runtime_manager_stale_socket">Manager: stale socket — tap Start manager or Update / repair</string>
     <string name="runtime_manager_unknown">Manager: unknown</string>
     <string name="runtime_summary_counts">Active: %1$d  Pending: %2$d</string>
     <string name="runtime_provision_none">Provisioning: idle</string>
