@@ -676,6 +676,25 @@ public final class RuntimeUiCoordinator
         dispatchShort("status", RuntimeConstants.KIND_MANAGER_STATUS);
     }
 
+    /**
+     * Probe updates the RUNTIME banner only; per-device SERIAL STATUS needs GET_STATUS. Keep them
+     * aligned whenever probe succeeds (resume, post-install, Info prelude) without dropping manual
+     * Refresh → {@link #refreshAll()} which still issues status directly when install is valid.
+     */
+    private void requestManagerStatusAfterProbeIfNeeded() {
+        if (!ownsForegroundUi() && !nativeInstallUiActive() && !automatedSetupActive) {
+            return;
+        }
+        if (!probeAnswered || !probeModel.installationValid) {
+            return;
+        }
+        if (!TermuxRuntimePrerequisites.mayInvokeInstalledRuntimeCtl(appContext)
+                || !RuntimeCtlPresenceGate.isPresent()) {
+            return;
+        }
+        requestStatus();
+    }
+
     public void requestVerify() {
         dispatchShort("verify", RuntimeConstants.KIND_RUNTIME_RESULT);
     }
@@ -1174,6 +1193,9 @@ public final class RuntimeUiCoordinator
                     probeModel = RuntimeProbeModel.parse(probe);
                     lastProbeJson = probe != null ? probe.toString() : "";
                     probeAnswered = true;
+                    if (snapshot.ok) {
+                        requestManagerStatusAfterProbeIfNeeded();
+                    }
                     if (pendingInfoDialog) {
                         deliverRuntimeInfoDialog();
                     }
@@ -1181,6 +1203,9 @@ public final class RuntimeUiCoordinator
                     probeModel = RuntimeProbeModel.parse(result);
                     lastProbeJson = result.toString();
                     probeAnswered = true;
+                    if (snapshot.ok) {
+                        requestManagerStatusAfterProbeIfNeeded();
+                    }
                     if (pendingInfoDialog) {
                         deliverRuntimeInfoDialog();
                     }
