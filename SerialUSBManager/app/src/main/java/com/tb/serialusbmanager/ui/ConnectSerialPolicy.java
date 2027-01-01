@@ -40,6 +40,18 @@ public final class ConnectSerialPolicy {
         }
     }
 
+    /** I5: Connect control when runtime is usable (not tied to native-install UI session flags). */
+    public static boolean connectSerialUiEnabled(
+            RuntimeControlPolicy.InstallUiState installUi,
+            boolean managerReachable,
+            boolean mayInvokeRuntimeCtl,
+            boolean longOpInFlight) {
+        return installUi == RuntimeControlPolicy.InstallUiState.VALID
+                && managerReachable
+                && mayInvokeRuntimeCtl
+                && !longOpInFlight;
+    }
+
     public static boolean showConnectButton(
             boolean connectSerialUiEnabled,
             @Nullable String pendingConnectUsbPath,

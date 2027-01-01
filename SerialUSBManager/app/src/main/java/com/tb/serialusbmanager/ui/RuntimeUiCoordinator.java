@@ -1738,12 +1738,11 @@ public final class RuntimeUiCoordinator
                 RuntimeControlPolicy.updateAvailable(
                         apkPinCommit, probeModel.gitHead, probeModel.installationValid);
         boolean connectSerialUiEnabled =
-                install == RuntimeControlPolicy.InstallUiState.VALID
-                        && managerIndex.managerReachable
-                        && TermuxRuntimePrerequisites.mayDispatchRuntimeCtl(appContext)
-                        && !longOpInFlight
-                        && !automatedSetupActive
-                        && !nativeInstallUiActive();
+                ConnectSerialPolicy.connectSerialUiEnabled(
+                        install,
+                        managerIndex.managerReachable,
+                        TermuxRuntimePrerequisites.mayInvokeInstalledRuntimeCtl(appContext),
+                        longOpInFlight);
         RuntimeUiState state =
                 new RuntimeUiState(
                         probeModel,

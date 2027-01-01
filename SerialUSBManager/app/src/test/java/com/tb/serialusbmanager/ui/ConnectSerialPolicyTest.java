@@ -35,6 +35,16 @@ public class ConnectSerialPolicyTest {
     }
 
     @Test
+    public void connectUiEnabledAfterInstallNotBlockedByNativeInstallSession() {
+        assertTrue(
+                ConnectSerialPolicy.connectSerialUiEnabled(
+                        RuntimeControlPolicy.InstallUiState.VALID, true, true, false));
+        assertFalse(
+                ConnectSerialPolicy.connectSerialUiEnabled(
+                        RuntimeControlPolicy.InstallUiState.VALID, true, true, true));
+    }
+
+    @Test
     public void connectButtonOnlyForCandidate() {
         ManagerStatusIndex.DeviceRow candidate =
                 new ManagerStatusIndex.DeviceRow(

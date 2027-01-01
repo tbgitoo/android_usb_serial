@@ -514,8 +514,15 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
         ManagerStatusIndex mgr =
                 runtimeUiState != null ? runtimeUiState.manager : ManagerStatusIndex.empty();
         boolean mgrReachable = mgr.managerReachable;
-        boolean connectSerialUiEnabled =
-                runtimeUiState != null && runtimeUiState.connectSerialUiEnabled;
+        boolean connectSerialUiEnabled = false;
+        if (runtimeUiState != null) {
+            connectSerialUiEnabled =
+                    ConnectSerialPolicy.connectSerialUiEnabled(
+                            runtimeUiState.installUi,
+                            mgrReachable,
+                            TermuxRuntimePrerequisites.mayInvokeInstalledRuntimeCtl(this),
+                            runtimeUiState.longOpInFlight);
+        }
         String pendingConnect =
                 runtimeUiState != null ? runtimeUiState.pendingConnectUsbPath : null;
         long now = System.currentTimeMillis();
@@ -674,7 +681,12 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
         } else if (ConnectSerialPolicy.showConnectButton(
                 connectSerialUiEnabled, pendingConnectUsbPath, row)) {
             MaterialButton connectBtn = new MaterialButton(this);
-            connectBtn.setPadding(0, sectionPad * 2, 0, 0);
+            LinearLayout.LayoutParams connectLp =
+                    new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT);
+            connectLp.topMargin = sectionPad * 2;
+            connectBtn.setLayoutParams(connectLp);
             connectBtn.setText(R.string.action_connect_serial);
             final String path = device.path;
             connectBtn.setOnClickListener(
