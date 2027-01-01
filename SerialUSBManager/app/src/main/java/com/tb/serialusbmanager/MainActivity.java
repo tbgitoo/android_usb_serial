@@ -6,6 +6,7 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.hardware.usb.UsbDevice;
 import android.hardware.usb.UsbManager;
 import android.os.Bundle;
 import android.view.View;
@@ -16,6 +17,7 @@ import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
@@ -24,6 +26,10 @@ import androidx.core.view.WindowInsetsCompat;
 
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.button.MaterialButton;
+import com.tb.serialusbmanager.ui.ManagerStatusIndex;
+import com.tb.serialusbmanager.ui.RuntimeControlPolicy;
+import com.tb.serialusbmanager.ui.RuntimeUiCoordinator;
+import com.tb.serialusbmanager.ui.SerialStatusFormatter;
 import com.tb.serialusbmanager.usb.DeviceRecord;
 import com.tb.serialusbmanager.usb.EndpointRecord;
 import com.tb.serialusbmanager.usb.InterfaceRecord;
@@ -31,7 +37,7 @@ import com.tb.serialusbmanager.usb.UsbEnumeration;
 import com.tb.serialusbmanager.usb.UsbEnumerationJson;
 import com.tb.serialusbmanager.usb.UsbMetadataCollector;
 
-public class MainActivity extends AppCompatActivity {
+public class MainActivity extends AppCompatActivity implements RuntimeUiCoordinator.Host {
 
     private TextView deviceCountView;
     private TextView errorView;
@@ -39,15 +45,30 @@ public class MainActivity extends AppCompatActivity {
     private ScrollView scrollDevices;
     private LinearLayout deviceListContainer;
 
+    private TextView runtimeInstallView;
+    private TextView runtimeManagerView;
+    private TextView runtimeSummaryView;
+    private TextView runtimeProvisionView;
+    private TextView runtimeTransportErrorView;
+    private MaterialButton buttonInstall;
+    private MaterialButton buttonRepair;
+    private MaterialButton buttonStartManager;
+
     private @Nullable UsbEnumeration currentEnumeration;
     private boolean usbReceiverRegistered;
+    private @Nullable RuntimeUiCoordinator runtimeCoordinator;
+    private @Nullable RuntimeUiCoordinator.RuntimeUiState runtimeUiState;
 
-    private final BroadcastReceiver usbChangeReceiver = new BroadcastReceiver() {
-        @Override
-        public void onReceive(Context context, Intent intent) {
-            refreshEnumeration();
-        }
-    };
+    private final BroadcastReceiver usbChangeReceiver =
+            new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent intent) {
+                    refreshEnumeration();
+                    if (runtimeCoordinator != null) {
+                        runtimeCoordinator.refreshAll();
+                    }
+                }
+            };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -69,26 +90,157 @@ public class MainActivity extends AppCompatActivity {
         scrollDevices = findViewById(R.id.scroll_devices);
         deviceListContainer = findViewById(R.id.device_list_container);
 
+        runtimeInstallView = findViewById(R.id.text_runtime_install);
+        runtimeManagerView = findViewById(R.id.text_runtime_manager);
+        runtimeSummaryView = findViewById(R.id.text_runtime_summary);
+        runtimeProvisionView = findViewById(R.id.text_runtime_provision);
+        runtimeTransportErrorView = findViewById(R.id.text_runtime_transport_error);
+        buttonInstall = findViewById(R.id.button_runtime_install);
+        buttonRepair = findViewById(R.id.button_runtime_repair);
+        buttonStartManager = findViewById(R.id.button_runtime_start_manager);
+
+        runtimeCoordinator = new RuntimeUiCoordinator(this, this);
+
         MaterialButton refreshButton = findViewById(R.id.button_refresh);
-        refreshButton.setOnClickListener(v -> refreshEnumeration());
+        refreshButton.setOnClickListener(v -> onManualRefresh());
 
         MaterialButton copyJsonButton = findViewById(R.id.button_copy_json);
         copyJsonButton.setOnClickListener(v -> copyJsonToClipboard());
 
+        findViewById(R.id.button_runtime_status).setOnClickListener(v -> runtimeCoordinator.requestStatus());
+        findViewById(R.id.button_runtime_verify).setOnClickListener(v -> runtimeCoordinator.requestVerify());
+        buttonInstall.setOnClickListener(v -> confirmInstall());
+        buttonRepair.setOnClickListener(v -> confirmRepair());
+        buttonStartManager.setOnClickListener(v -> runtimeCoordinator.requestStartManager());
+
         refreshEnumeration();
+    }
+
+    private void onManualRefresh() {
+        refreshEnumeration();
+        runtimeCoordinator.refreshAll();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         registerUsbReceiver();
+        runtimeCoordinator.onResume();
         refreshEnumeration();
     }
 
     @Override
     protected void onPause() {
+        runtimeCoordinator.onPause();
         unregisterUsbReceiver();
         super.onPause();
+    }
+
+    @Override
+    public void onRuntimeUiUpdate(RuntimeUiCoordinator.RuntimeUiState state) {
+        runtimeUiState = state;
+        bindRuntimePanel(state);
+        refreshEnumeration();
+    }
+
+    @Override
+    public void onFirstLaunchInstallOffer() {
+        if (runtimeUiState != null && runtimeUiState.probe.installationValid) {
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.first_launch_setup_title)
+                .setMessage(R.string.first_launch_setup_message)
+                .setPositiveButton(R.string.first_launch_install, (d, w) -> confirmInstall())
+                .setNegativeButton(R.string.first_launch_later, (d, w) -> runtimeCoordinator.markSetupDeferred())
+                .show();
+    }
+
+    private void bindRuntimePanel(RuntimeUiCoordinator.RuntimeUiState state) {
+        switch (state.installUi) {
+            case VALID:
+                runtimeInstallView.setText(R.string.runtime_install_valid);
+                break;
+            case MISSING:
+                runtimeInstallView.setText(R.string.runtime_install_missing);
+                break;
+            case INVALID:
+                runtimeInstallView.setText(R.string.runtime_install_invalid);
+                break;
+            case TRANSPORT_UNAVAILABLE:
+                runtimeInstallView.setText(R.string.runtime_transport_unavailable);
+                break;
+            default:
+                runtimeInstallView.setText(R.string.runtime_install_unknown);
+                break;
+        }
+
+        if (state.installUi == RuntimeControlPolicy.InstallUiState.TRANSPORT_UNAVAILABLE) {
+            runtimeManagerView.setText(R.string.runtime_manager_unknown);
+        } else if (state.probe.managerPingOk || state.manager.managerReachable) {
+            runtimeManagerView.setText(R.string.runtime_manager_up);
+        } else if (state.probe.installationValid) {
+            runtimeManagerView.setText(R.string.runtime_manager_stopped);
+        } else {
+            runtimeManagerView.setText(R.string.runtime_manager_unknown);
+        }
+
+        runtimeSummaryView.setText(
+                getString(
+                        R.string.runtime_summary_counts,
+                        state.manager.summaryActive,
+                        state.manager.summaryPending));
+
+        runtimeProvisionView.setText(
+                state.provisionSummary.isEmpty()
+                        ? getString(R.string.runtime_provision_none)
+                        : state.provisionSummary);
+
+        if (state.transportMessage != null && !state.transportMessage.isEmpty()) {
+            runtimeTransportErrorView.setText(state.transportMessage);
+            runtimeTransportErrorView.setVisibility(View.VISIBLE);
+        } else {
+            runtimeTransportErrorView.setVisibility(View.GONE);
+        }
+
+        buttonInstall.setVisibility(
+                RuntimeControlPolicy.showInstall(state.installUi) ? View.VISIBLE : View.GONE);
+        buttonRepair.setVisibility(
+                RuntimeControlPolicy.showRepair(state.installUi) ? View.VISIBLE : View.GONE);
+        buttonStartManager.setVisibility(
+                RuntimeControlPolicy.showStartManager(state.installUi, state.probe.managerPingOk)
+                        ? View.VISIBLE
+                        : View.GONE);
+
+        boolean busy = state.longOpInFlight;
+        buttonInstall.setEnabled(!busy);
+        buttonRepair.setEnabled(!busy);
+    }
+
+    private void confirmInstall() {
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.confirm_install_title)
+                .setMessage(R.string.confirm_install_message)
+                .setPositiveButton(R.string.confirm_proceed, (d, w) -> {
+                    if (!runtimeCoordinator.requestInstall()) {
+                        Toast.makeText(this, R.string.duplicate_op_toast, Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton(R.string.confirm_cancel, null)
+                .show();
+    }
+
+    private void confirmRepair() {
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.confirm_repair_title)
+                .setMessage(R.string.confirm_repair_message)
+                .setPositiveButton(R.string.confirm_proceed, (d, w) -> {
+                    if (!runtimeCoordinator.requestRepair()) {
+                        Toast.makeText(this, R.string.duplicate_op_toast, Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton(R.string.confirm_cancel, null)
+                .show();
     }
 
     private void registerUsbReceiver() {
@@ -120,7 +272,7 @@ public class MainActivity extends AppCompatActivity {
         try {
             UsbManager usbManager = (UsbManager) getSystemService(USB_SERVICE);
             currentEnumeration = UsbMetadataCollector.collect(usbManager);
-            renderEnumeration(currentEnumeration);
+            renderEnumeration(usbManager, currentEnumeration);
         } catch (Exception e) {
             currentEnumeration = null;
             deviceListContainer.removeAllViews();
@@ -132,7 +284,7 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void renderEnumeration(UsbEnumeration enumeration) {
+    private void renderEnumeration(UsbManager usbManager, UsbEnumeration enumeration) {
         int count = enumeration.devices.size();
         deviceCountView.setText(getString(R.string.device_count, count));
         deviceListContainer.removeAllViews();
@@ -146,20 +298,49 @@ public class MainActivity extends AppCompatActivity {
         emptyView.setVisibility(View.GONE);
         scrollDevices.setVisibility(View.VISIBLE);
 
+        ManagerStatusIndex mgr =
+                runtimeUiState != null ? runtimeUiState.manager : ManagerStatusIndex.empty();
+        boolean mgrReachable = mgr.managerReachable;
+        long now = System.currentTimeMillis();
+
         float density = getResources().getDisplayMetrics().density;
         int padH = (int) (16 * density);
         int padV = (int) (8 * density);
         int sectionPad = (int) (4 * density);
 
         for (DeviceRecord device : enumeration.devices) {
-            deviceListContainer.addView(buildDeviceSection(device, padH, padV, sectionPad));
+            boolean apkPerm = hasApkPermission(usbManager, device.path);
+            deviceListContainer.addView(
+                    buildDeviceSection(device, apkPerm, mgr, mgrReachable, now, padH, padV, sectionPad));
         }
     }
 
-    private View buildDeviceSection(DeviceRecord device, int padH, int padV, int sectionPad) {
+    private static boolean hasApkPermission(UsbManager usbManager, String path) {
+        for (UsbDevice dev : usbManager.getDeviceList().values()) {
+            if (path.equals(dev.getDeviceName())) {
+                return usbManager.hasPermission(dev);
+            }
+        }
+        return false;
+    }
+
+    private View buildDeviceSection(
+            DeviceRecord device,
+            boolean apkPermission,
+            ManagerStatusIndex mgr,
+            boolean mgrReachable,
+            long nowMs,
+            int padH,
+            int padV,
+            int sectionPad) {
         LinearLayout block = new LinearLayout(this);
         block.setOrientation(LinearLayout.VERTICAL);
         block.setPadding(padH, padV, padH, padV);
+
+        TextView deviceHeading = new TextView(this);
+        deviceHeading.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelLarge);
+        deviceHeading.setText(R.string.section_device);
+        block.addView(deviceHeading);
 
         TextView heading = new TextView(this);
         heading.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleMedium);
@@ -167,8 +348,14 @@ public class MainActivity extends AppCompatActivity {
         block.addView(heading);
 
         addBodyLine(block, getString(R.string.label_path, device.path), sectionPad);
-        addBodyLine(block, getString(R.string.label_device_class,
-                device.deviceClass, device.deviceSubclass, device.deviceProtocol), sectionPad);
+        addBodyLine(
+                block,
+                getString(
+                        R.string.label_device_class,
+                        device.deviceClass,
+                        device.deviceSubclass,
+                        device.deviceProtocol),
+                sectionPad);
 
         TextView ifaceTitle = new TextView(this);
         ifaceTitle.setPadding(0, sectionPad * 2, 0, sectionPad);
@@ -177,19 +364,79 @@ public class MainActivity extends AppCompatActivity {
         block.addView(ifaceTitle);
 
         for (InterfaceRecord iface : device.interfaces) {
-            addBodyLine(block, getString(R.string.label_interface,
-                    iface.id, iface.interfaceClass, iface.interfaceSubclass, iface.interfaceProtocol),
+            addBodyLine(
+                    block,
+                    getString(
+                            R.string.label_interface,
+                            iface.id,
+                            iface.interfaceClass,
+                            iface.interfaceSubclass,
+                            iface.interfaceProtocol),
                     sectionPad);
             for (EndpointRecord ep : iface.endpoints) {
-                addBodyLine(block, getString(R.string.label_endpoint,
-                        ep.address, ep.direction, ep.transferType, ep.maxPacketSize, ep.attributes),
+                addBodyLine(
+                        block,
+                        getString(
+                                R.string.label_endpoint,
+                                ep.address,
+                                ep.direction,
+                                ep.transferType,
+                                ep.maxPacketSize,
+                                ep.attributes),
                         sectionPad + sectionPad);
             }
         }
 
+        TextView serialTitle = new TextView(this);
+        serialTitle.setPadding(0, sectionPad * 3, 0, sectionPad);
+        serialTitle.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelLarge);
+        serialTitle.setText(R.string.section_serial_status);
+        block.addView(serialTitle);
+
+        ManagerStatusIndex.DeviceRow row = mgr.rowForPath(device.path);
+        String stateLabel = SerialStatusFormatter.managerStateLabel(mgrReachable, row);
+        addBodyLine(block, getString(R.string.serial_manager_state, stateLabel), sectionPad);
+        addBodyLine(
+                block,
+                getString(
+                        R.string.serial_apk_permission,
+                        getString(apkPermission ? R.string.permission_granted : R.string.permission_not_granted)),
+                sectionPad);
+        addBodyLine(
+                block,
+                getString(R.string.serial_termux_auth, SerialStatusFormatter.termuxAuthLine(mgrReachable, row)),
+                sectionPad);
+        addBodyLine(
+                block,
+                getString(R.string.serial_pty, SerialStatusFormatter.ptyDisplay(mgrReachable, row, nowMs)),
+                sectionPad);
+        String reg = row != null && row.registrationId != null && !row.registrationId.isEmpty()
+                ? row.registrationId
+                : "—";
+        addBodyLine(block, getString(R.string.serial_registration, reg), sectionPad);
+        addBodyLine(
+                block,
+                getString(R.string.serial_bridge, SerialStatusFormatter.bridgeLine(mgrReachable, row)),
+                sectionPad);
+        if (row != null && row.updatedAt != null && !row.updatedAt.isEmpty()) {
+            boolean stale = SerialStatusFormatter.isRowStale(row.updatedAt, nowMs);
+            addBodyLine(
+                    block,
+                    getString(
+                            R.string.serial_updated,
+                            row.updatedAt,
+                            stale ? getString(R.string.serial_stale_badge) : ""),
+                    sectionPad);
+        }
+        if (row != null && row.lastError != null && !row.lastError.isEmpty()) {
+            addBodyLine(block, getString(R.string.serial_error, row.lastError), sectionPad);
+        }
+
         View divider = new View(this);
-        divider.setLayoutParams(new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, (int) (1 * getResources().getDisplayMetrics().density)));
+        divider.setLayoutParams(
+                new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        (int) (1 * getResources().getDisplayMetrics().density)));
         divider.setBackgroundColor(0x33000000);
         block.addView(divider);
 

@@ -13,4 +13,50 @@
     <string name="label_interfaces">Interfaces</string>
     <string name="label_interface">Interface %1$d — class %2$d, subclass %3$d, protocol %4$d</string>
     <string name="label_endpoint">Endpoint addr %1$d — %2$s %3$s, maxPacket %4$d, attributes %5$d</string>
+
+    <string name="section_device">DEVICE</string>
+    <string name="section_serial_status">SERIAL STATUS</string>
+    <string name="section_runtime">RUNTIME</string>
+
+    <string name="runtime_install_valid">Installation: valid</string>
+    <string name="runtime_install_missing">Installation: missing or incomplete</string>
+    <string name="runtime_install_invalid">Installation: invalid (repair)</string>
+    <string name="runtime_install_unknown">Installation: checking…</string>
+    <string name="runtime_transport_unavailable">Termux / RUN_COMMAND unavailable</string>
+    <string name="runtime_manager_up">Manager: reachable (PING)</string>
+    <string name="runtime_manager_stopped">Manager: stopped</string>
+    <string name="runtime_manager_unknown">Manager: unknown</string>
+    <string name="runtime_summary_counts">Active: %1$d  Pending: %2$d</string>
+    <string name="runtime_provision_none">Provisioning: idle</string>
+
+    <string name="action_status">Status</string>
+    <string name="action_verify">Verify</string>
+    <string name="action_install">Install</string>
+    <string name="action_repair">Repair</string>
+    <string name="action_start_manager">Start manager</string>
+
+    <string name="serial_manager_state">Manager state: %1$s</string>
+    <string name="serial_apk_permission">APK permission: %1$s</string>
+    <string name="serial_termux_auth">Termux/manager: %1$s</string>
+    <string name="serial_pty">PTY: %1$s</string>
+    <string name="serial_registration">Registration: %1$s</string>
+    <string name="serial_bridge">Bridge: %1$s</string>
+    <string name="serial_updated">Updated: %1$s%2$s</string>
+    <string name="serial_stale_badge"> [Stale]</string>
+    <string name="serial_error">Error: %1$s</string>
+    <string name="permission_granted">granted</string>
+    <string name="permission_not_granted">not granted</string>
+
+    <string name="confirm_install_title">Install USB runtime?</string>
+    <string name="confirm_install_message">This runs a pinned native build in Termux. It may take several minutes.</string>
+    <string name="confirm_repair_title">Repair USB runtime?</string>
+    <string name="confirm_repair_message">This replaces selected components from the pinned source after backup.</string>
+    <string name="confirm_proceed">Proceed</string>
+    <string name="confirm_cancel">Cancel</string>
+
+    <string name="first_launch_setup_title">USB runtime not installed</string>
+    <string name="first_launch_setup_message">Install the Termux USB runtime to see manager serial status and bridge state. USB descriptors work without it.</string>
+    <string name="first_launch_install">Install</string>
+    <string name="first_launch_later">Later</string>
+    <string name="duplicate_op_toast">Provisioning already in progress</string>
 </resources>

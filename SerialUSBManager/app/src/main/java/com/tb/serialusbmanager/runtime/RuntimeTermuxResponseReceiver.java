@@ -20,6 +20,7 @@ public class RuntimeTermuxResponseReceiver extends BroadcastReceiver {
                     parsed.result,
                     parsed.errorCode);
             RuntimePendingRequests.complete(parsed.requestId);
+            RuntimeUiNotifier.dispatchSnapshot();
         });
     }
 }
