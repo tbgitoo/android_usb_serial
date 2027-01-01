@@ -326,7 +326,7 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
 
         if (state.installUi == RuntimeControlPolicy.InstallUiState.TRANSPORT_UNAVAILABLE) {
             runtimeManagerView.setText(R.string.runtime_manager_unknown);
-        } else if (state.probe.managerPingOk || state.manager.managerReachable) {
+        } else if (state.managerOperational) {
             runtimeManagerView.setText(R.string.runtime_manager_up);
         } else if (state.probe.installationValid) {
             runtimeManagerView.setText(R.string.runtime_manager_stopped);
@@ -393,7 +393,7 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
                             ? R.string.action_update_repair
                             : R.string.action_repair);
             buttonStartManager.setVisibility(
-                    RuntimeControlPolicy.showStartManager(state.installUi, state.probe.managerPingOk)
+                    RuntimeControlPolicy.showStartManager(state.installUi, state.managerOperational)
                             ? View.VISIBLE
                             : View.GONE);
         }
@@ -523,7 +523,8 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
 
         ManagerStatusIndex mgr =
                 runtimeUiState != null ? runtimeUiState.manager : ManagerStatusIndex.empty();
-        boolean mgrReachable = mgr.managerReachable;
+        boolean mgrReachable =
+                runtimeUiState != null && runtimeUiState.managerOperational;
         boolean connectSerialUiEnabled = false;
         if (runtimeUiState != null) {
             connectSerialUiEnabled =
