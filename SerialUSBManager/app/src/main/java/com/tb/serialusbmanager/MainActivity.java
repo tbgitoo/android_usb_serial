@@ -43,6 +43,7 @@ import com.tb.serialusbmanager.usb.UsbEnumeration;
 import com.tb.serialusbmanager.usb.UsbEnumerationJson;
 import com.tb.serialusbmanager.usb.UsbMetadataCollector;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -326,6 +327,8 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
 
         if (state.installUi == RuntimeControlPolicy.InstallUiState.TRANSPORT_UNAVAILABLE) {
             runtimeManagerView.setText(R.string.runtime_manager_unknown);
+        } else if (state.managerStartAwaitingStatus) {
+            runtimeManagerView.setText(R.string.runtime_manager_starting);
         } else if (state.managerOperational) {
             runtimeManagerView.setText(R.string.runtime_manager_up);
         } else if (state.probe.installationValid) {
@@ -505,6 +508,12 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
         if (count == 0) {
             emptyView.setVisibility(View.VISIBLE);
             scrollDevices.setVisibility(View.GONE);
+            if (runtimeCoordinator != null
+                    && lastEnumeratedUsbPaths != null
+                    && !lastEnumeratedUsbPaths.isEmpty()) {
+                runtimeCoordinator.onUsbEnumerationPathsChanged(Collections.emptySet());
+            }
+            lastEnumeratedUsbPaths = Collections.emptySet();
             return;
         }
 
@@ -520,6 +529,9 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
             runtimeCoordinator.onUsbEnumerationPathsChanged(paths);
         }
         lastEnumeratedUsbPaths = paths;
+        if (runtimeCoordinator != null) {
+            runtimeCoordinator.onForegroundUsbEnumeration(paths);
+        }
 
         ManagerStatusIndex mgr =
                 runtimeUiState != null ? runtimeUiState.manager : ManagerStatusIndex.empty();
