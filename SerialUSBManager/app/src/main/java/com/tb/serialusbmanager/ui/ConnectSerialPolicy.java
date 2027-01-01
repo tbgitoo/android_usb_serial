@@ -111,11 +111,6 @@ public final class ConnectSerialPolicy {
             return false;
         }
         if (pendingConnectUsbPath != null && !pendingConnectUsbPath.isEmpty()) {
-            if (row != null
-                    && pendingConnectUsbPath.equals(row.usbPath)
-                    && isConnectProvisionInFlight(row)) {
-                return true;
-            }
             return false;
         }
         if (row == null) {

@@ -78,11 +78,11 @@ public class ConnectSerialPolicyTest {
     }
 
     @Test
-    public void disconnectDuringConnectingWhenAuthPending() {
+    public void noDisconnectWhileConnectPending() {
         ManagerStatusIndex.DeviceRow pending =
                 new ManagerStatusIndex.DeviceRow(
                         "/dev/bus/usb/001/002", "authorization_pending", "", "", "", "", null);
-        assertTrue(
+        assertFalse(
                 ConnectSerialPolicy.showDisconnectButton(
                         true, "/dev/bus/usb/001/002", null, pending));
         assertTrue(ConnectSerialPolicy.showConnectingLabel("/dev/bus/usb/001/002", pending.usbPath));
