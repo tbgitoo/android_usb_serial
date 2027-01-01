@@ -17,7 +17,7 @@ import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
 RUNTIMECTL_VERSION = os.environ.get("RUNTIMECTL_VERSION", "i3-0.1.0")
-PIN_BASENAME = "runtime-source-pin.json"
+PIN_BASENAME = "runtime_source_pin.json"
 
 UUID_RE = re.compile(
     r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-"

@@ -54,7 +54,8 @@ def i1BootstrapTemplate = file("${i1ScriptsDir}/i1/i1-bootstrap-runtimectl.templ
 def i1AssetsDir = file("${projectDir}/src/main/assets/i1")
 def i1GeneratedJavaDir = file("${projectDir}/build/generated/i1")
 def i1BootstrapVersion = 'i3-0.1.0'
-def i1PinTemplate = file("${i1ScriptsDir}/serialusb/runtime-source-pin.json")
+/** Sole editable runtime pin; copied into APK assets by this task. */
+def i1RuntimeSourcePin = file("${i1ScriptsDir}/serialusb/runtime_source_pin.json")
 
 static String sha256HexForFile(File f) {
     def md = java.security.MessageDigest.getInstance('SHA-256')
@@ -71,7 +72,7 @@ tasks.register('syncI1Assets') {
     description = 'Generate I1 bootstrap installer + ctl assets and I1AssetIntegrity.java.'
     inputs.file(i1CtlSource)
     inputs.file(i1BootstrapTemplate)
-    inputs.file(i1PinTemplate)
+    inputs.file(i1RuntimeSourcePin)
     outputs.dir(i1AssetsDir)
     outputs.dir(i1GeneratedJavaDir)
     doLast {
@@ -99,18 +100,9 @@ tasks.register('syncI1Assets') {
         def installerSha = sha256HexForBytes(installer.getBytes('UTF-8'))
 
         i1AssetsDir.mkdirs()
-        def pinCommit = 'unknown'
-        try {
-            def repoRoot = file("${projectDir}/../..")
-            pinCommit = providers.exec {
-                commandLine 'git', '-C', repoRoot.absolutePath, 'rev-parse', 'HEAD'
-            }.standardOutput.asText.get().trim()
-        } catch (Exception ignored) {
-        }
-        def pinText = i1PinTemplate.getText('UTF-8').replace('@@RUNTIME_PIN_COMMIT@@', pinCommit)
         new File(i1AssetsDir, 'serialusb-runtimectl').bytes = ctlBytes
         new File(i1AssetsDir, 'i1-bootstrap-runtimectl.sh').setText(installer, 'UTF-8')
-        new File(i1AssetsDir, 'runtime-source-pin.json').setText(pinText, 'UTF-8')
+        new File(i1AssetsDir, 'runtime_source_pin.json').bytes = i1RuntimeSourcePin.bytes
         new File(i1AssetsDir, 'serialusb_runtimectl_main.py').bytes = mainPyBytes
         new File(i1AssetsDir, 'runtime_i3_provision.py').bytes = provPyBytes
 
