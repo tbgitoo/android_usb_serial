@@ -21,6 +21,7 @@ public final class I1Constants {
     public static final String BOOTSTRAP_INSTALLER_PATH =
             LIB_SERIALUSB + "/i1-bootstrap-runtimectl.sh";
     public static final String RUNTIMECTL_PATH = LIB_SERIALUSB + "/serialusb-runtimectl";
+    public static final String SERIALUSB_RECEIVER_PATH = LIB_SERIALUSB + "/serialusb-receiver";
 
     public static final String TERMUX_PREFIX = "/data/data/com.termux/files/usr";
     public static final String TERMUX_BASH = TERMUX_PREFIX + "/bin/bash";

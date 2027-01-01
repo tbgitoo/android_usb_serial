@@ -16,6 +16,7 @@ import com.tb.serialusbmanager.bootstrap.RuntimectlBootstrapTransport;
 import com.tb.serialusbmanager.runtime.RuntimeConstants;
 import com.tb.serialusbmanager.runtime.RuntimeCtlPresenceGate;
 import com.tb.serialusbmanager.runtime.RuntimeCtlPresenceRunCommand;
+import com.tb.serialusbmanager.transport.UsbMetadataTransportGate;
 import com.tb.serialusbmanager.runtime.RuntimeLastState;
 import com.tb.serialusbmanager.runtime.RuntimeTransport;
 import com.tb.serialusbmanager.runtime.RuntimeUiNotifier;
@@ -49,7 +50,6 @@ public final class RuntimeUiCoordinator
     private static final String KEY_SETUP_DEFERRED = "setup_deferred";
     private static final String KEY_PENDING_BOOTSTRAP_RID = "pending_bootstrap_request_id";
     private static final String KEY_PENDING_LONG_OP = "pending_long_op";
-    private static final long PERIODIC_MS = 20_000L;
     private static final long TRANSPORT_POLL_MS = 400L;
     private static final long BOOTSTRAP_TIMEOUT_MS = 90_000L;
     private static final long LONG_OP_POLL_MS = 4_000L;
@@ -101,6 +101,9 @@ public final class RuntimeUiCoordinator
 
     private final Context appContext;
     private final Host host;
+  /** Only this coordinator may schedule ctl/UI work (prevents orphaned runnables after rotation). */
+    private static volatile @Nullable RuntimeUiCoordinator foregroundCoordinator;
+
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private RuntimeProbeModel probeModel = RuntimeProbeModel.empty();
@@ -114,9 +117,6 @@ public final class RuntimeUiCoordinator
     private String pendingRequestKind = "";
     private boolean resumed;
     private boolean transportGateCtlInFlight;
-    /** User tapped Refresh / Verify / Install — allow periodic ctl status polling. */
-    private boolean backgroundCtlEnabled;
-    private boolean initialRuntimeRefreshPosted;
     private @Nullable String pendingLongOpOp;
     private @Nullable String pendingBootstrapRequestId;
     private boolean nativeInstallUiActive;
@@ -124,31 +124,17 @@ public final class RuntimeUiCoordinator
     private boolean automatedSetupIncludeNative;
     private final ArrayList<String> buildDepsPendingPkgs = new ArrayList<>();
     private int buildDepsInstallTotal;
-    private final Runnable periodicRefresh =
-            new Runnable() {
-                @Override
-                public void run() {
-                    if (!resumed) {
-                        return;
-                    }
-                    syncBackgroundCtlEnabled();
-                    if (backgroundCtlEnabled
-                            && TermuxRuntimePrerequisites.mayInvokeInstalledRuntimeCtl(
-                                    appContext)) {
-                        requestStatus();
-                    }
-                    mainHandler.postDelayed(this, PERIODIC_MS);
-                }
-            };
     private final Runnable longOpPoll =
             new Runnable() {
                 @Override
                 public void run() {
-                    if (!resumed || !longOpInFlight) {
+                    if (!ownsForegroundUi() || !longOpInFlight) {
                         return;
                     }
                     queryOperationRecord();
-                    mainHandler.postDelayed(this, LONG_OP_POLL_MS);
+                    if (ownsForegroundUi() && longOpInFlight) {
+                        mainHandler.postDelayed(this, LONG_OP_POLL_MS);
+                    }
                 }
             };
     private final Runnable bootstrapTimeoutWatch =
@@ -173,9 +159,14 @@ public final class RuntimeUiCoordinator
             new Runnable() {
                 @Override
                 public void run() {
+                    if (!ownsForegroundUi() && !nativeInstallUiActive()) {
+                        return;
+                    }
                     RuntimeLastState.Snapshot snap = RuntimeLastState.get();
                     if (snap.transportOutcome == RuntimeLastState.TransportOutcome.PENDING) {
-                        mainHandler.postDelayed(this, TRANSPORT_POLL_MS);
+                        if (ownsForegroundUi() || nativeInstallUiActive()) {
+                            mainHandler.postDelayed(this, TRANSPORT_POLL_MS);
+                        }
                         return;
                     }
                     onRuntimeStateChanged(snap);
@@ -185,10 +176,24 @@ public final class RuntimeUiCoordinator
     public RuntimeUiCoordinator(Context context, Host host) {
         this.appContext = context.getApplicationContext();
         this.host = host;
+        RuntimeCtlPresenceGate.attach(this.appContext);
+    }
+
+    private boolean ownsForegroundUi() {
+        return resumed && foregroundCoordinator == this;
+    }
+
+    private void cancelAllMainHandlerWork() {
+        mainHandler.removeCallbacks(transportPoll);
+        mainHandler.removeCallbacks(longOpPoll);
+        mainHandler.removeCallbacks(bootstrapTimeoutWatch);
     }
 
     public void onResume() {
         resumed = true;
+        foregroundCoordinator = this;
+        UsbMetadataTransportGate.setForegroundActive(true);
+        UsbMetadataTransportGate.setNativeInstallSessionActive(nativeInstallUiActive());
         RuntimeUiNotifier.setListener(this);
         I1BootstrapNotifier.setListener(this);
         TransportCheckRetry.setListener(this);
@@ -200,7 +205,6 @@ public final class RuntimeUiCoordinator
         TermuxBuildDepsGate.setStateListener(this::onBuildDepsGateChanged);
         RuntimeCtlPresenceGate.setStateListener(this::onRuntimeCtlPresenceGateChanged);
         transportGateCtlInFlight = false;
-        mainHandler.post(periodicRefresh);
         TermuxRuntimePrerequisites.BlockReason reason =
                 TermuxRuntimePrerequisites.blockReason(appContext);
         if (reason == TermuxRuntimePrerequisites.BlockReason.FDROID_NOT_INSTALLED
@@ -240,19 +244,9 @@ public final class RuntimeUiCoordinator
         if (!TermuxRuntimePrerequisites.mayDispatchRuntimeCtl(appContext)) {
             return;
         }
-        if (RuntimeCtlPresenceGate.isPresent()) {
-            scheduleInitialRuntimeRefreshIfNeeded();
-        } else if (!RuntimeCtlPresenceGate.isCheckInFlight()) {
+        if (!RuntimeCtlPresenceGate.isPresent()
+                && !RuntimeCtlPresenceGate.isCheckInFlight()) {
             dispatchRuntimeCtlPresenceProbe();
-        }
-    }
-
-    private void scheduleInitialRuntimeRefreshIfNeeded() {
-        if (!probeAnswered
-                && !initialRuntimeRefreshPosted
-                && TermuxRuntimePrerequisites.mayInvokeInstalledRuntimeCtl(appContext)) {
-            initialRuntimeRefreshPosted = true;
-            mainHandler.post(this::refreshAll);
         }
     }
 
@@ -260,9 +254,7 @@ public final class RuntimeUiCoordinator
         if (!resumed) {
             return;
         }
-        if (RuntimeCtlPresenceGate.isPresent()) {
-            scheduleInitialRuntimeRefreshIfNeeded();
-        } else if (RuntimeCtlPresenceGate.isAbsent()) {
+        if (RuntimeCtlPresenceGate.isAbsent()) {
             noteRuntimeAbsentOnDevice();
         }
         publish();
@@ -286,6 +278,9 @@ public final class RuntimeUiCoordinator
     }
 
     private void dispatchRuntimeCtlPresenceProbe() {
+        if (!ownsForegroundUi() && !nativeInstallUiActive() && !automatedSetupActive) {
+            return;
+        }
         if (!TermuxRuntimePrerequisites.mayDispatchRuntimeCtl(appContext)) {
             return;
         }
@@ -378,7 +373,6 @@ public final class RuntimeUiCoordinator
             return;
         }
         TermuxApiPackageGate.markInstallStarted();
-        backgroundCtlEnabled = false;
         String rid = UUID.randomUUID().toString();
         pendingRequestKind = RuntimeConstants.KIND_TERMUX_API_PKG_STATUS;
         if (!TermuxApiPackageRunCommand.dispatchInstall(appContext, rid)) {
@@ -449,7 +443,6 @@ public final class RuntimeUiCoordinator
         buildDepsPendingPkgs.addAll(Arrays.asList(TermuxBuildDepsGate.REQUIRED_PKG_NAMES));
         buildDepsInstallTotal = buildDepsPendingPkgs.size();
         TermuxBuildDepsGate.markInstallStarted();
-        backgroundCtlEnabled = false;
         dispatchNextBuildDepsPackage();
     }
 
@@ -574,6 +567,12 @@ public final class RuntimeUiCoordinator
 
     public void onPause() {
         resumed = false;
+        UsbMetadataTransportGate.setForegroundActive(false);
+        UsbMetadataTransportGate.setNativeInstallSessionActive(nativeInstallUiActive());
+        if (foregroundCoordinator == this) {
+            foregroundCoordinator = null;
+        }
+        cancelAllMainHandlerWork();
         RuntimeUiNotifier.setListener(null);
         I1BootstrapNotifier.setListener(null);
         TransportCheckRetry.setListener(null);
@@ -584,10 +583,6 @@ public final class RuntimeUiCoordinator
         TermuxApiPackageGate.setStateListener(null);
         TermuxBuildDepsGate.setStateListener(null);
         RuntimeCtlPresenceGate.setStateListener(null);
-        mainHandler.removeCallbacks(periodicRefresh);
-        mainHandler.removeCallbacks(transportPoll);
-        mainHandler.removeCallbacks(longOpPoll);
-        mainHandler.removeCallbacks(bootstrapTimeoutWatch);
     }
 
     public void refreshAll() {
@@ -595,7 +590,6 @@ public final class RuntimeUiCoordinator
             publish();
             return;
         }
-        initialRuntimeRefreshPosted = true;
         if (!RuntimeCtlPresenceGate.isPresent()) {
             if (RuntimeCtlPresenceGate.isAbsent()) {
                 noteRuntimeAbsentOnDevice();
@@ -649,6 +643,9 @@ public final class RuntimeUiCoordinator
     }
 
     public void requestStatus() {
+        if (!ownsForegroundUi()) {
+            return;
+        }
         dispatchShort("status", RuntimeConstants.KIND_MANAGER_STATUS);
     }
 
@@ -677,7 +674,6 @@ public final class RuntimeUiCoordinator
         }
         automatedSetupActive = true;
         automatedSetupIncludeNative = includeNativeInstall;
-        backgroundCtlEnabled = false;
         transportMessage = "";
         provisionSummary = appContext.getString(R.string.backend_setup_automated_progress_starting);
         publish();
@@ -796,6 +792,7 @@ public final class RuntimeUiCoordinator
         }
         pendingLongOpOp = op;
         nativeInstallUiActive = true;
+        UsbMetadataTransportGate.setNativeInstallSessionActive(true);
         transportMessage = "";
         provisionSummary = appContext.getString(R.string.native_install_progress_staging_ctl);
         publish();
@@ -885,6 +882,7 @@ public final class RuntimeUiCoordinator
         pendingLongOpOp = null;
         pendingBootstrapRequestId = null;
         nativeInstallUiActive = false;
+        UsbMetadataTransportGate.setNativeInstallSessionActive(false);
         longOpInFlight = false;
         clearNativeInstallSessionPrefs();
         stopLongOpPolling();
@@ -906,6 +904,7 @@ public final class RuntimeUiCoordinator
             return;
         }
         nativeInstallUiActive = false;
+        UsbMetadataTransportGate.setNativeInstallSessionActive(false);
         longOpInFlight = false;
         pendingLongOpOp = null;
         pendingBootstrapRequestId = null;
@@ -945,12 +944,6 @@ public final class RuntimeUiCoordinator
         return nativeInstallUiActive()
                 || TermuxApiPackageGate.isInstallInFlight()
                 || TermuxBuildDepsGate.isInstallInFlight();
-    }
-
-    /** Periodic status polling only after a valid runtime install and no setup work in flight. */
-    private void syncBackgroundCtlEnabled() {
-        backgroundCtlEnabled =
-                probeAnswered && probeModel.installationValid && !ctlSuppressedForUserWork();
     }
 
     private void startLongOpPolling() {
@@ -994,6 +987,12 @@ public final class RuntimeUiCoordinator
         if (!allowed) {
             transportMessage = "";
             publish();
+            return;
+        }
+        if (!forTransportGateOnly
+                && !ownsForegroundUi()
+                && !nativeInstallUiActive()
+                && !automatedSetupActive) {
             return;
         }
         String rid = UUID.randomUUID().toString();
@@ -1196,9 +1195,7 @@ public final class RuntimeUiCoordinator
         }
         if (snapshot.ok) {
             RuntimeCtlPresenceGate.onProbeResult(present);
-            if (present) {
-                scheduleInitialRuntimeRefreshIfNeeded();
-            } else {
+            if (!present) {
                 noteRuntimeAbsentOnDevice();
             }
         } else {
@@ -1383,7 +1380,6 @@ public final class RuntimeUiCoordinator
     }
 
     private void publish() {
-        syncBackgroundCtlEnabled();
         boolean transportOk = transportOkForInstallUi();
         RuntimeControlPolicy.InstallUiState install =
                 RuntimeControlPolicy.installState(

@@ -49,6 +49,10 @@ public final class SerialUsbListRequestReceiver extends BroadcastReceiver {
     }
 
     static void handleListRequest(Context context, String requestId) {
+        if (!UsbMetadataTransportGate.mayDeliverToTermux()) {
+            Log.i(TAG, "ignored list request (background): id=" + requestId);
+            return;
+        }
         String envelope;
         try {
             UsbManager usbManager = context.getSystemService(UsbManager.class);

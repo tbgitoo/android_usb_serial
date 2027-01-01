@@ -38,6 +38,11 @@ public final class RuntimeRequestReceiver extends BroadcastReceiver {
             try {
                 RuntimeLastState.clear();
                 boolean ok;
+                if (isShortCtlAction(action)
+                        && !TermuxRuntimePrerequisites.mayInvokeInstalledRuntimeCtl(app)) {
+                    Log.i(TAG, "skip " + action + " (runtimectl not present on disk)");
+                    return;
+                }
                 if (RuntimeConstants.ACTION_REQUEST_MANAGER_STATUS.equals(action)) {
                     ok = RuntimeTransport.requestManagerStatus(app, requestId);
                 } else if (RuntimeConstants.ACTION_QUERY_OPERATION_RECORD.equals(action)) {
@@ -67,8 +72,12 @@ public final class RuntimeRequestReceiver extends BroadcastReceiver {
     }
 
     private static boolean isShortOpAction(String action) {
+        return isShortCtlAction(action)
+                || RuntimeConstants.ACTION_QUERY_OPERATION_RECORD.equals(action);
+    }
+
+    private static boolean isShortCtlAction(String action) {
         return RuntimeConstants.ACTION_REQUEST_MANAGER_STATUS.equals(action)
-                || RuntimeConstants.ACTION_QUERY_OPERATION_RECORD.equals(action)
                 || RuntimeConstants.ACTION_REQUEST_PROBE.equals(action)
                 || RuntimeConstants.ACTION_REQUEST_VERIFY.equals(action)
                 || RuntimeConstants.ACTION_REQUEST_START_MANAGER.equals(action);

@@ -6,6 +6,9 @@ import android.content.Intent;
 import android.os.Build;
 import android.util.Log;
 
+import com.tb.serialusbmanager.bootstrap.I1Constants;
+import com.tb.serialusbmanager.runtime.TermuxRuntimePrerequisites;
+
 import java.nio.charset.StandardCharsets;
 
 /**
@@ -23,17 +26,22 @@ public final class TermuxRunCommandTransport {
     private static final String EXTRA_STDIN = "com.termux.RUN_COMMAND_STDIN";
     private static final String EXTRA_BACKGROUND = "com.termux.RUN_COMMAND_BACKGROUND";
 
-    /**
-     * Fixed production receiver under Termux {@code $HOME} (deployed by maintainer; not from Intent).
-     */
-    public static final String RECEIVER_SCRIPT_PATH =
-            "/data/data/com.termux/files/home/experiments/serialusb-a4t/serialusb-receiver";
+    /** Installed by I3 provision to {@code ~/.local/lib/serialusb/serialusb-receiver}. */
+    public static final String RECEIVER_SCRIPT_PATH = I1Constants.SERIALUSB_RECEIVER_PATH;
 
     private TermuxRunCommandTransport() {
     }
 
   /** @return false if payload too large or service start failed */
     public static boolean sendEnvelope(Context context, String requestId, String envelopeJson) {
+        if (!UsbMetadataTransportGate.mayDeliverToTermux()) {
+            Log.i(TAG, "skip RUN_COMMAND: app not foreground and no native install session");
+            return false;
+        }
+        if (!TermuxRuntimePrerequisites.maySendRunCommandToTermux(context)) {
+            Log.i(TAG, "skip RUN_COMMAND: Termux RUN_COMMAND unavailable");
+            return false;
+        }
         if (!RequestIdValidator.isValidRequestId(requestId)) {
             Log.e(TAG, "refusing send: invalid request_id");
             return false;

@@ -75,9 +75,6 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
                 @Override
                 public void onReceive(Context context, Intent intent) {
                     refreshEnumeration();
-                    if (runtimeCoordinator != null) {
-                        runtimeCoordinator.refreshAll();
-                    }
                 }
             };
 
@@ -151,6 +148,12 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
         runtimeCoordinator.onPause();
         unregisterUsbReceiver();
         super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        runtimeCoordinator.onPause();
+        super.onDestroy();
     }
 
     @Override

@@ -32,6 +32,12 @@ public final class RuntimeMaintainerRequestReceiver extends BroadcastReceiver {
         WORKER.execute(() -> {
             try {
                 boolean ok = false;
+                if ((RuntimeConstants.MODE_STATUS.equals(mode)
+                                || RuntimeConstants.MODE_OPERATION_RECORD.equals(mode))
+                        && !TermuxRuntimePrerequisites.mayInvokeInstalledRuntimeCtl(app)) {
+                    Log.i(TAG, "skip mode=" + mode + " (runtimectl not present)");
+                    return;
+                }
                 if (RuntimeConstants.MODE_STATUS.equals(mode)) {
                     ok = RuntimeTransport.requestManagerStatus(app, requestId);
                 } else if (RuntimeConstants.MODE_OPERATION_RECORD.equals(mode)) {

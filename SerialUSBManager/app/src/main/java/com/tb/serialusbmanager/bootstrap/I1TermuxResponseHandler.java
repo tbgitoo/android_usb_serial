@@ -3,6 +3,8 @@ package com.tb.serialusbmanager.bootstrap;
 import android.content.Intent;
 import android.util.Log;
 
+import com.tb.serialusbmanager.runtime.BroadcastExtras;
+
 public final class I1TermuxResponseHandler {
 
     private static final String TAG = "I1TermuxResponse";
@@ -27,7 +29,7 @@ public final class I1TermuxResponseHandler {
             return;
         }
         Log.i(TAG, "i1_bootstrap_result request_id=" + requestId);
-        boolean ok = intent.getBooleanExtra(I1Constants.EXTRA_OK, false);
+        boolean ok = BroadcastExtras.getOk(intent, I1Constants.EXTRA_OK, false);
         String version = intent.getStringExtra(I1Constants.EXTRA_BOOTSTRAP_VERSION);
         String errorCode = intent.getStringExtra(I1Constants.EXTRA_ERROR_CODE);
         if (ok && !isAcceptedBootstrapVersion(version)) {

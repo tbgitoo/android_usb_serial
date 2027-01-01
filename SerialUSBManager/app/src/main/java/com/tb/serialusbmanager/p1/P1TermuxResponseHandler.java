@@ -30,7 +30,9 @@ public final class P1TermuxResponseHandler {
         }
         String kind = intent.getStringExtra(P1Constants.EXTRA_KIND);
         if (P1Constants.KIND_BOOTSTRAP_RESULT.equals(kind)) {
-            boolean ok = intent.getBooleanExtra(P1Constants.EXTRA_OK, false);
+            boolean ok =
+                    com.tb.serialusbmanager.runtime.BroadcastExtras.getOk(
+                            intent, P1Constants.EXTRA_OK, false);
             String version = intent.getStringExtra(P1Constants.EXTRA_BOOTSTRAP_VERSION);
             String errorCode = intent.getStringExtra(P1Constants.EXTRA_ERROR_CODE);
             if (ok && !P1Constants.EXPECTED_BOOTSTRAP_VERSION.equals(version)) {
@@ -41,7 +43,9 @@ public final class P1TermuxResponseHandler {
             return;
         }
         if (P1Constants.KIND_OP_RECORD.equals(kind)) {
-            boolean ok = intent.getBooleanExtra(P1Constants.EXTRA_OK, false);
+            boolean ok =
+                    com.tb.serialusbmanager.runtime.BroadcastExtras.getOk(
+                            intent, P1Constants.EXTRA_OK, false);
             String payload = intent.getStringExtra(P1Constants.EXTRA_OP_PAYLOAD);
             String errorCode = intent.getStringExtra(P1Constants.EXTRA_ERROR_CODE);
             if (ok && !isValidOpPayload(payload)) {
