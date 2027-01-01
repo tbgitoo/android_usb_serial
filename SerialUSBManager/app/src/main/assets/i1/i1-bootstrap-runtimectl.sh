@@ -6,7 +6,7 @@ readonly BOOTSTRAP_VERSION="i3-0.1.0"
 readonly EXPECTED_CTL_SHA256="5cb63b71463a054beda39cea5018540a3fac77f037db9f43004ae8dbd04d3c22"
 readonly EXPECTED_MAIN_PY_SHA256="4c7e3ae48a4851747002e809400d68fc455ec21a1a488cbed5281630d9d85f8e"
 readonly EXPECTED_PROVISION_PY_SHA256="84d7e665c3ad48040aba65b5fa9504c8c7e5d72639c34723bf5dfd20f837a8cd"
-readonly EXPECTED_PIN_JSON_SHA256="6cdff75a7540e132210043670b59dd9ec1fa8053ced7d86d73822811c24eb801"
+readonly EXPECTED_PIN_JSON_SHA256="45f4a3d4ffed9abbc3af0bd9b1387e27ca469f3e53b16a3f8e0a9970cd5b61ca"
 readonly LIB_DIR="${HOME}/.local/lib/serialusb"
 readonly CTL_PATH="${LIB_DIR}/serialusb-runtimectl"
 readonly I1_ROOT="${HOME}/.android_usb_serial/i1-bootstrap"
@@ -115,7 +115,7 @@ IyEvZGF0YS9kYXRhL2NvbS50ZXJtdXgvZmlsZXMvdXNyL2Jpbi9lbnYgcHl0aG9uMwoiIiJBMTAuMS1J
     local pin_dest="${LIB_DIR}/runtime_source_pin.json"
     tmp="${pin_dest}.staging.$$"
     base64 -d >"$tmp" <<'@@I1_PIN_JSON_B64@@'
-ewogICJzY2hlbWFfdmVyc2lvbiI6IDEsCiAgInJlbW90ZV91cmwiOiAiaHR0cHM6Ly9naXRodWIuY29tL3RiZ2l0b28vYW5kcm9pZF91c2Jfc2VyaWFsIiwKICAiY29tbWl0IjogIjA5NzE3NzY2Y2ExNWQyOTFkNjQzMjc4MDU1ZWQwNTk4OWY0NjY2NGYiLAogICJydW50aW1lY3RsX3ZlcnNpb24iOiAiaTMtMC4xLjAiLAogICJidWlsZF9jb25maWdfaWQiOiAidGVybXV4LWFhcmNoNjQtY2xhbmciCn0=
+ewogICJzY2hlbWFfdmVyc2lvbiI6IDEsCiAgInJlbW90ZV91cmwiOiAiaHR0cHM6Ly9naXRodWIuY29tL3RiZ2l0b28vYW5kcm9pZF91c2Jfc2VyaWFsIiwKICAiY29tbWl0IjogImExYTk2NTg3NDkzOTcwMGJkMzk4YTE1YjMxYmFjY2RmNjM5NzliYmIiLAogICJydW50aW1lY3RsX3ZlcnNpb24iOiAiaTMtMC4xLjAiLAogICJidWlsZF9jb25maWdfaWQiOiAidGVybXV4LWFhcmNoNjQtY2xhbmciCn0=
 @@I1_PIN_JSON_B64@@
     local pin_sha
     pin_sha="$(sha256_file "$tmp")"
