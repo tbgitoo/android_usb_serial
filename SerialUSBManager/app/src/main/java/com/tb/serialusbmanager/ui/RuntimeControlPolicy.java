@@ -58,8 +58,22 @@ public final class RuntimeControlPolicy {
         return PrimaryAction.NONE;
     }
 
+    public static boolean updateAvailable(
+            String apkPinCommit, String deployedGitHead, boolean installationValid) {
+        if (!installationValid) {
+            return false;
+        }
+        return ApkRuntimeSourcePin.driftFromDeployed(apkPinCommit, deployedGitHead);
+    }
+
+    /** Invalid install, or valid checkout behind the APK-packaged pin (runs {@code repair} / rebuild). */
+    public static boolean showUpdateOrRepair(InstallUiState install, boolean updateAvailable) {
+        return install == InstallUiState.INVALID
+                || (install == InstallUiState.VALID && updateAvailable);
+    }
+
     public static boolean showRepair(InstallUiState install) {
-        return install == InstallUiState.INVALID;
+        return showUpdateOrRepair(install, false);
     }
 
     public static boolean showInstall(InstallUiState install) {

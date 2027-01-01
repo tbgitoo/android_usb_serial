@@ -33,11 +33,21 @@
 
     <string name="action_install_backend">Install backend</string>
     <string name="action_install_native_usb_tooling">Install Native USB Tooling</string>
+    <string name="action_info">Info</string>
     <string name="action_verify">Verify</string>
     <string name="action_install_usb_manager_in_termux">Install USB Manager in Termux</string>
     <string name="action_install">Install</string>
     <string name="action_repair">Repair</string>
+    <string name="action_update_repair">Update / repair</string>
+    <string name="runtime_info_title">Runtime info</string>
+    <string name="runtime_install_update_available">Installation: valid (update available)</string>
+    <string name="confirm_update_repair_title">Update native USB runtime?</string>
+    <string name="confirm_update_repair_message">This fetches and builds the APK-pinned commit in Termux (same as repair). It may take several minutes.</string>
     <string name="action_start_manager">Start manager</string>
+    <string name="runtime_ctl_missing_on_device">serialusb-runtimectl is not installed in Termux yet. Run Install native USB tooling or Refresh.</string>
+    <string name="runtime_start_manager_in_progress">Starting native USB manager…</string>
+    <string name="runtime_start_manager_succeeded">Manager started.</string>
+    <string name="runtime_start_manager_already_running">Manager already running.</string>
 
     <string name="serial_manager_state">Manager state: %1$s</string>
     <string name="serial_apk_permission">APK permission: %1$s</string>

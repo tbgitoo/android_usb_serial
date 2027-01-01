@@ -118,7 +118,7 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
         copyJsonButton.setOnClickListener(v -> copyJsonToClipboard());
 
         buttonInstallBackend.setOnClickListener(v -> onInstallBackendOrNativeToolingClicked());
-        buttonVerify.setOnClickListener(v -> runtimeCoordinator.requestVerify());
+        buttonVerify.setOnClickListener(v -> runtimeCoordinator.requestRuntimeInfo());
         buttonInstall.setOnClickListener(v -> offerNativeRuntimeInstallConsent());
         buttonRepair.setOnClickListener(v -> confirmRepair());
         buttonStartManager.setOnClickListener(v -> runtimeCoordinator.requestStartManager());
@@ -163,6 +163,22 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
         updateAutomatedBackendSetupProgress(state);
         updateTermuxApiPkgInstallProgress(state);
         refreshEnumeration();
+    }
+
+    @Override
+    public void showRuntimeInfoDialog(CharSequence body) {
+        ScrollView scroll = new ScrollView(this);
+        TextView text = new TextView(this);
+        int pad = (int) (16 * getResources().getDisplayMetrics().density);
+        text.setPadding(pad, pad, pad, pad);
+        text.setText(body);
+        text.setTextIsSelectable(true);
+        scroll.addView(text);
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.runtime_info_title)
+                .setView(scroll)
+                .setPositiveButton(android.R.string.ok, null)
+                .show();
     }
 
     @Override
@@ -263,7 +279,10 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
         } else {
             switch (state.installUi) {
                 case VALID:
-                    runtimeInstallView.setText(R.string.runtime_install_valid);
+                    runtimeInstallView.setText(
+                            state.updateAvailable
+                                    ? R.string.runtime_install_update_available
+                                    : R.string.runtime_install_valid);
                     break;
                 case MISSING:
                     runtimeInstallView.setText(R.string.runtime_install_missing);
@@ -323,15 +342,16 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
             buttonStartManager.setVisibility(View.GONE);
         } else {
             boolean offerNativeInstall =
-                    state.installUi == RuntimeControlPolicy.InstallUiState.UNKNOWN
-                            || state.installUi == RuntimeControlPolicy.InstallUiState.MISSING;
-            boolean showVerify =
-                    state.installUi == RuntimeControlPolicy.InstallUiState.VALID
-                            || state.installUi == RuntimeControlPolicy.InstallUiState.INVALID
-                            || state.installUi == RuntimeControlPolicy.InstallUiState.UNKNOWN;
+                    (state.installUi == RuntimeControlPolicy.InstallUiState.UNKNOWN
+                                    || state.installUi == RuntimeControlPolicy.InstallUiState.MISSING)
+                            && !state.updateAvailable;
+            boolean showUpdateOrRepair =
+                    RuntimeControlPolicy.showUpdateOrRepair(
+                            state.installUi, state.updateAvailable);
 
             buttonInstallBackend.setVisibility(View.GONE);
-            buttonVerify.setVisibility(showVerify ? View.VISIBLE : View.GONE);
+            buttonVerify.setVisibility(View.VISIBLE);
+            buttonVerify.setText(R.string.action_info);
             if (offerNativeInstall) {
                 buttonInstall.setVisibility(View.VISIBLE);
                 buttonInstall.setText(R.string.action_install_native_usb_tooling);
@@ -342,8 +362,11 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
                                 : View.GONE);
                 buttonInstall.setText(R.string.action_install);
             }
-            buttonRepair.setVisibility(
-                    RuntimeControlPolicy.showRepair(state.installUi) ? View.VISIBLE : View.GONE);
+            buttonRepair.setVisibility(showUpdateOrRepair ? View.VISIBLE : View.GONE);
+            buttonRepair.setText(
+                    state.updateAvailable
+                            ? R.string.action_update_repair
+                            : R.string.action_repair);
             buttonStartManager.setVisibility(
                     RuntimeControlPolicy.showStartManager(state.installUi, state.probe.managerPingOk)
                             ? View.VISIBLE
@@ -388,9 +411,17 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
     }
 
     private void confirmRepair() {
+        boolean update =
+                runtimeUiState != null && runtimeUiState.updateAvailable;
         new AlertDialog.Builder(this)
-                .setTitle(R.string.confirm_repair_title)
-                .setMessage(R.string.confirm_repair_message)
+                .setTitle(
+                        update
+                                ? R.string.confirm_update_repair_title
+                                : R.string.confirm_repair_title)
+                .setMessage(
+                        update
+                                ? R.string.confirm_update_repair_message
+                                : R.string.confirm_repair_message)
                 .setPositiveButton(R.string.confirm_proceed, (d, w) -> {
                     if (!runtimeCoordinator.requestRepair()) {
                         Toast.makeText(this, R.string.duplicate_op_toast, Toast.LENGTH_SHORT).show();

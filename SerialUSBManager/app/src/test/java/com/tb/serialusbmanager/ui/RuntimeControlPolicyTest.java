@@ -28,6 +28,24 @@ public class RuntimeControlPolicyTest {
     }
 
     @Test
+    public void validInstallPinDriftShowsUpdateOrRepair() {
+        RuntimeControlPolicy.InstallUiState install =
+                RuntimeControlPolicy.installState(true, true, true, true);
+        assertTrue(
+                RuntimeControlPolicy.updateAvailable(
+                        "ca0cb7446af7047a38670de4371b0d2c85c379f6",
+                        "22dce5c6a5947991f87f50bfb2fd85dc1bbb7f90",
+                        true));
+        assertTrue(
+                RuntimeControlPolicy.showUpdateOrRepair(
+                        install,
+                        RuntimeControlPolicy.updateAvailable(
+                                "ca0cb7446af7047a38670de4371b0d2c85c379f6",
+                                "22dce5c6a5947991f87f50bfb2fd85dc1bbb7f90",
+                                true)));
+    }
+
+    @Test
     public void transportUnavailableIsDistinctFromInvalid() {
         RuntimeControlPolicy.InstallUiState transport =
                 RuntimeControlPolicy.installState(false, false, false, false);
