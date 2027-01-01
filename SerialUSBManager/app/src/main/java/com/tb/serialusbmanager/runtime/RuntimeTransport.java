@@ -91,7 +91,11 @@ public final class RuntimeTransport {
                 RuntimePendingRequests.registerShortOp(pendingRequestId);
                 RuntimeLastState.markPending(pendingRequestId);
             }
-            Log.i(TAG, "RUN_COMMAND ctl pending=" + pendingRequestId);
+            Log.i(
+                    TAG,
+                    pendingRequestId != null
+                            ? ("RUN_COMMAND ctl pending=" + pendingRequestId)
+                            : "RUN_COMMAND ctl dispatched (long op, no short-timeout track)");
             return true;
         } catch (Exception e) {
             Log.e(TAG, "RUN_COMMAND failed", e);

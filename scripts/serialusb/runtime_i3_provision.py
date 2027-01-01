@@ -526,7 +526,29 @@ def deploy_ctl_scripts(git_root: str, serialusb_lib: str, head: str, pin_templat
     atomic_write_json(pin_path, canonical_pin_for_head(head, pin_template), 0o644)
 
 
+def build_tools_missing() -> List[str]:
+    missing: List[str] = []
+    for cmd in ("git", "make", "clang", "clang++", "pkg-config"):
+        if shutil.which(cmd) is None:
+            missing.append(cmd)
+    if (
+        subprocess.run(
+            ["pkg-config", "--exists", "libusb-1.0"], capture_output=True, check=False
+        ).returncode
+        != 0
+    ):
+        missing.append("libusb")
+    return missing
+
+
 def install_or_repair(p: Dict[str, str], repair: bool, op_cb) -> Tuple[bool, dict]:
+    miss = build_tools_missing()
+    if miss:
+        return False, {
+            "code": "build_tools_missing",
+            "missing": miss,
+            "hint": "pkg install -y git make clang pkg-config libusb",
+        }
     git_root = p["git_root"]
     if not os.path.isdir(git_root):
         return False, {"code": "no_git_root", "message": git_root}

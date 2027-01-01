@@ -22,6 +22,7 @@
     <string name="runtime_install_missing">Installation: missing or incomplete</string>
     <string name="runtime_install_invalid">Installation: invalid (repair)</string>
     <string name="runtime_install_unknown">Installation: checking…</string>
+    <string name="runtime_install_in_progress">Installation: in progress (Termux)</string>
     <string name="runtime_transport_unavailable">Termux / RUN_COMMAND unavailable</string>
     <string name="runtime_backend_not_installed">Backend: optional (not configured)</string>
     <string name="runtime_manager_up">Manager: reachable (PING)</string>
@@ -31,7 +32,9 @@
     <string name="runtime_provision_none">Provisioning: idle</string>
 
     <string name="action_install_backend">Install backend</string>
+    <string name="action_install_native_usb_tooling">Install Native USB Tooling</string>
     <string name="action_verify">Verify</string>
+    <string name="action_install_usb_manager_in_termux">Install USB Manager in Termux</string>
     <string name="action_install">Install</string>
     <string name="action_repair">Repair</string>
     <string name="action_start_manager">Start manager</string>
@@ -48,6 +51,16 @@
     <string name="permission_granted">granted</string>
     <string name="permission_not_granted">not granted</string>
 
+    <string name="native_install_consent_title">Install USB Manager in Termux?</string>
+    <string name="native_install_consent_message">SerialUSBManager will run a pinned build of the native USB stack in Termux via Run Command. Nothing is downloaded or installed until you tap Proceed.\n\nSource repository (git checkout under Termux):\nhttps://github.com/tbgitoo/android_usb_serial\n\nTypical install locations (under your Termux home):\n• ~/git/android_usb_serial — pinned source tree used to compile\n• ~/.local/bin — android_usb_serial_manager, ptyserial, ptyserial-launch.sh, serialusb-list\n• ~/.local/lib/android_usb_serial — libusbuart.so\n• ~/.local/lib/serialusb — serialusb-receiver, serialusb-runtimectl\n• ~/.android_usb_serial/run — manager.sock, manager.pid\n• ~/.android_usb_serial/state — devices.json, provisioning operation record\n• ~/.config/android_usb_serial — runtime-manifest.json (installed revision and SHAs)\n\nThis may take several minutes (git fetch, make, staged install). Termux needs network access.\n\nIf you have not already, Install backend will also offer to install Termux packages git, make, clang, pkg-config, and libusb before this step. The USB descriptor list in this app continues to work if you cancel.</string>
+    <string name="native_install_progress_title">Installing USB Manager in Termux</string>
+    <string name="native_install_progress_staging_ctl">Staging serialusb-runtimectl in Termux…</string>
+    <string name="native_install_progress_running">Running %1$s in Termux (git, make, install). Watch the Provisioning line below for stage updates.</string>
+    <string name="native_install_progress_succeeded">USB Manager install finished in Termux.</string>
+    <string name="native_install_failed">USB Manager install did not complete. See the error below or try again.</string>
+    <string name="native_install_bootstrap_failed">Could not stage serialusb-runtimectl in Termux.</string>
+    <string name="native_install_bootstrap_dispatch_failed">Termux Run Command unavailable for bootstrap.</string>
+    <string name="native_install_bootstrap_timeout">Timed out waiting for Termux to stage serialusb-runtimectl.</string>
     <string name="confirm_install_title">Install USB runtime?</string>
     <string name="confirm_install_message">This runs a pinned native build in Termux. It may take several minutes.</string>
     <string name="confirm_repair_title">Repair USB runtime?</string>
@@ -55,9 +68,9 @@
     <string name="confirm_proceed">Proceed</string>
     <string name="confirm_cancel">Cancel</string>
 
-    <string name="first_launch_setup_title">USB runtime not installed</string>
-    <string name="first_launch_setup_message">Install the Termux USB runtime to see manager serial status and bridge state. USB descriptors work without it.</string>
-    <string name="first_launch_install">Install</string>
+    <string name="first_launch_setup_title">USB Manager not installed in Termux</string>
+    <string name="first_launch_setup_message">First use Install backend to set up Termux termux-api (termux-usb). When that finishes, the button becomes Install Native USB Tooling for build packages and the android_usb_serial stack.</string>
+    <string name="first_launch_install">Show details</string>
     <string name="first_launch_later">Later</string>
     <string name="duplicate_op_toast">Provisioning already in progress</string>
 
@@ -76,13 +89,46 @@
     <string name="backend_setup_install_termux_api_pkg">Install termux-api in Termux</string>
     <string name="backend_setup_retry_termux_api_pkg_check">Retry check</string>
     <string name="backend_setup_pkg_install_confirm_title">Install termux-api in Termux?</string>
-    <string name="backend_setup_pkg_install_confirm_message">SerialUSBManager will run pkg install termux-api in Termux via Run Command. This downloads packages from Termux repositories and requires network access in Termux.\n\nNothing is installed until you tap Proceed.</string>
+    <string name="backend_setup_pkg_install_confirm_message">SerialUSBManager will run pkg install termux-api in Termux via Run Command. This downloads packages from Termux repositories and requires network access in Termux.\n\nInstall time is typically about 30 seconds to a few minutes, depending on your connection and whether Termux needs to update its package index.\n\nNothing is installed until you tap Proceed.</string>
     <string name="backend_setup_step_termux_api_pkg_installing">Installing the termux-api package in Termux (termux-usb). This may take a minute. Keep Termux installed and network available.</string>
     <string name="backend_setup_pkg_install_progress_title">Installing termux-api</string>
     <string name="backend_setup_pkg_install_progress_message">Installing termux-api package in Termux…</string>
     <string name="backend_setup_pkg_install_failed">termux-api package install did not finish. Tap Install backend to try again.</string>
     <string name="backend_setup_pkg_install_in_progress">termux-api install is already running in Termux.</string>
     <string name="backend_setup_pkg_install_succeeded">termux-api package is ready (termux-usb).</string>
+    <string name="backend_setup_step_build_deps">Native USB Manager builds need Termux packages: git, make, clang (C/C++), pkg-config, and libusb.\n\nThese are the same class of tools used in the tablet Arduino/libusb experiments (not golang/cmake unless you add Arduino later).\n\nTap below to install them in Termux. You will be asked to confirm before anything is downloaded.</string>
+    <string name="backend_setup_step_build_deps_checking">Checking whether Termux has git, make, clang, pkg-config, and libusb…</string>
+    <string name="backend_setup_install_build_deps">Install build tools in Termux</string>
+    <string name="backend_setup_retry_build_deps_check">Retry check</string>
+    <string name="backend_setup_build_deps_install_confirm_title">Install build tools in Termux?</string>
+    <string name="backend_setup_build_deps_install_confirm_message">SerialUSBManager will run:\npkg install -y git make clang pkg-config libusb\n\nThis downloads packages from Termux repositories and requires network access. Nothing is installed until you tap Proceed.</string>
+    <string name="backend_setup_build_deps_install_progress_title">Installing build tools</string>
+    <string name="backend_setup_build_deps_install_progress_message">Installing build tools in Termux…</string>
+    <string name="backend_setup_progress_step_build_pkg_fast">Installing %1$s (%2$d of %3$d) in Termux…\n\nUsually a few seconds.</string>
+    <string name="backend_setup_progress_step_build_pkg_medium">Installing %1$s (%2$d of %3$d) in Termux…\n\nOften about 30 seconds to a few minutes (downloads and dependency setup).</string>
+    <string name="backend_setup_progress_step_build_pkg_slow">Installing %1$s (%2$d of %3$d) in Termux…\n\nCan take several minutes; the dialog may look idle while Termux configures dependencies. Keep Termux installed and network available.</string>
+    <string name="backend_setup_progress_step_build_deps_verify">Verifying Termux build tools…</string>
+    <string name="backend_setup_build_deps_install_failed">Build tools install did not finish. Tap Install backend to try again.</string>
+    <string name="backend_setup_build_deps_missing">Still missing after install: %1$s</string>
+    <string name="backend_setup_build_deps_pkg_failed">Termux package %1$s did not install. Check network in Termux and try again.</string>
+    <string name="backend_setup_build_deps_install_in_progress">Build tools install is already running in Termux.</string>
+    <string name="backend_setup_build_deps_install_succeeded">Termux build tools are ready.</string>
+    <string name="backend_setup_automated_consent_title">Install USB backend in Termux?</string>
+    <string name="backend_setup_automated_consent_title_native_tooling">Install Native USB Tooling in Termux?</string>
+    <string name="backend_setup_automated_consent_title_native_stack_only">Install android_usb_serial in Termux?</string>
+    <string name="backend_setup_automated_consent_message_full">After you tap Proceed, SerialUSBManager runs the steps below in order via Run Command. A single progress dialog shows the current step. Nothing downloads until you confirm.\n\nTermux packages (pkg install):\n• termux-api — termux-usb for USB devices\n• git, make, clang, pkg-config, libusb — build native tools\n\nNative USB stack (pinned source):\nhttps://github.com/tbgitoo/android_usb_serial\n\nInstalls under ~/git/android_usb_serial, ~/.local/bin, ~/.local/lib, ~/.android_usb_serial, and ~/.config/android_usb_serial.\n\nThis may take several minutes. Termux needs network access.</string>
+    <string name="backend_setup_automated_consent_message_native_tooling">termux-api is already installed in Termux.\n\nAfter you tap Proceed, SerialUSBManager will install only what is still missing:\n• Build packages: git, make, clang, pkg-config, libusb\n• Native USB stack from https://github.com/tbgitoo/android_usb_serial (manager, bridge, serialusb-runtimectl)\n\nTypical pkg times: git and make — a few seconds each; clang — about like termux-api (30s to a few minutes); pkg-config — often longest (several minutes, progress may pause).\n\nA single progress dialog shows each package. Termux needs network access.</string>
+    <string name="backend_setup_automated_consent_message_build_deps_only">termux-api is already installed in Termux.\n\nAfter you tap Proceed, SerialUSBManager will install missing build packages via pkg install:\ngit, make, clang, pkg-config, libusb\n\nTypical times: git and make — a few seconds each; clang — about 30s to a few minutes; pkg-config — often several minutes.\n\nNative android_usb_serial install is offered separately afterward.</string>
+    <string name="backend_setup_automated_consent_message_native_stack_only">Termux packages (termux-api and build tools) are already present.\n\nAfter you tap Proceed, SerialUSBManager will install or update the native USB stack from:\nhttps://github.com/tbgitoo/android_usb_serial\n\ninto ~/git/android_usb_serial and the usual ~/.local / ~/.android_usb_serial paths. A progress dialog shows staging serialusb-runtimectl, then git/make/install.\n\nThis may take several minutes. Termux needs network access.</string>
+    <string name="backend_setup_automated_consent_message_packages_only">After you tap Proceed, SerialUSBManager will install missing Termux packages via Run Command. A progress dialog shows each step.\n\nPackages: termux-api; git, make, clang, pkg-config, libusb.\n\nNative stack install is a separate step afterward.</string>
+    <string name="backend_setup_automated_progress_title">Setting up USB backend</string>
+    <string name="backend_setup_automated_progress_starting">Preparing automated setup…</string>
+    <string name="backend_setup_progress_step_termux_api">Installing Termux package termux-api (termux-usb)…</string>
+    <string name="backend_setup_progress_step_build_deps">Installing build tools (git, make, clang, pkg-config, libusb)…</string>
+    <string name="backend_setup_progress_step_native_ctl">Staging serialusb-runtimectl in Termux…</string>
+    <string name="backend_setup_progress_step_native_install">Installing native USB stack from android_usb_serial (git, make, install)…</string>
+    <string name="backend_setup_automated_succeeded">USB backend setup finished in Termux.</string>
+    <string name="backend_setup_automated_failed">USB backend setup did not complete. See the error on the RUNTIME panel.</string>
     <string name="backend_setup_open_termux">Open Termux</string>
     <string name="backend_setup_install_fdroid">Get F-Droid</string>
     <string name="backend_setup_install_termux_fdroid">Install Termux (F-Droid)</string>

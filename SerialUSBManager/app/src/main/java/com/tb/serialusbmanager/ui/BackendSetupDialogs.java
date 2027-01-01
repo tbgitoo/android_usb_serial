@@ -72,12 +72,27 @@ public final class BackendSetupDialogs {
                 break;
             case TERMUX_API_PKG_NOT_INSTALLED:
                 actionRes = R.string.backend_setup_install_termux_api_pkg;
-                action = () -> confirmTermuxApiPackageInstall(context);
+                action = () -> showTermuxApiPkgInstallConfirm(context);
                 break;
             case TERMUX_API_PKG_INSTALLING:
                 Toast.makeText(
                                 context,
                                 R.string.backend_setup_pkg_install_in_progress,
+                                Toast.LENGTH_SHORT)
+                        .show();
+                return;
+            case TERMUX_BUILD_DEPS_CHECKING:
+                actionRes = R.string.backend_setup_retry_build_deps_check;
+                action = () -> TermuxBuildDepsInstallRequest.notifyProbeRetryRequested();
+                break;
+            case TERMUX_BUILD_DEPS_NOT_INSTALLED:
+                actionRes = R.string.action_install_native_usb_tooling;
+                action = () -> AutomatedBackendSetupDialogs.show(context, true);
+                break;
+            case TERMUX_BUILD_DEPS_INSTALLING:
+                Toast.makeText(
+                                context,
+                                R.string.backend_setup_build_deps_install_in_progress,
                                 Toast.LENGTH_SHORT)
                         .show();
                 return;
@@ -89,6 +104,21 @@ public final class BackendSetupDialogs {
                 .setTitle(R.string.backend_setup_title)
                 .setMessage(body)
                 .setPositiveButton(actionRes, (d, w) -> action.run())
+                .setNegativeButton(R.string.confirm_cancel, null)
+                .show();
+    }
+
+    /** Consent for Termux {@code pkg install termux-api} only (basic backend infrastructure). */
+    public static void showTermuxApiPkgInstallConfirm(Context context) {
+        if (context == null) {
+            return;
+        }
+        new AlertDialog.Builder(context)
+                .setTitle(R.string.backend_setup_pkg_install_confirm_title)
+                .setMessage(R.string.backend_setup_pkg_install_confirm_message)
+                .setPositiveButton(
+                        R.string.confirm_proceed,
+                        (d, w) -> TermuxApiPkgInstallRequest.notifyInstallRequested())
                 .setNegativeButton(R.string.confirm_cancel, null)
                 .show();
     }
@@ -113,6 +143,12 @@ public final class BackendSetupDialogs {
                 return R.string.backend_setup_step_termux_api_pkg;
             case TERMUX_API_PKG_INSTALLING:
                 return R.string.backend_setup_step_termux_api_pkg_installing;
+            case TERMUX_BUILD_DEPS_CHECKING:
+                return R.string.backend_setup_step_build_deps_checking;
+            case TERMUX_BUILD_DEPS_NOT_INSTALLED:
+                return R.string.backend_setup_step_build_deps;
+            case TERMUX_BUILD_DEPS_INSTALLING:
+                return R.string.backend_setup_build_deps_install_progress_message;
             default:
                 return R.string.backend_setup_step_termux;
         }
@@ -225,14 +261,4 @@ public final class BackendSetupDialogs {
         Toast.makeText(context, R.string.backend_setup_return_hint, Toast.LENGTH_LONG).show();
     }
 
-    private static void confirmTermuxApiPackageInstall(Context context) {
-        new AlertDialog.Builder(context)
-                .setTitle(R.string.backend_setup_pkg_install_confirm_title)
-                .setMessage(R.string.backend_setup_pkg_install_confirm_message)
-                .setPositiveButton(
-                        R.string.confirm_proceed,
-                        (d, w) -> TermuxApiPkgInstallRequest.notifyInstallRequested())
-                .setNegativeButton(R.string.confirm_cancel, null)
-                .show();
-    }
 }

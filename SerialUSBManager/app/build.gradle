@@ -82,10 +82,20 @@ tasks.register('syncI1Assets') {
         def ctlBytes = ctlBody.getBytes('UTF-8')
         def ctlSha = sha256HexForBytes(ctlBytes)
         def ctlB64 = ctlBytes.encodeBase64().toString()
+        def mainPyFile = file("${i1ScriptsDir}/serialusb/serialusb_runtimectl_main.py")
+        def provPyFile = file("${i1ScriptsDir}/serialusb/runtime_i3_provision.py")
+        def mainPyBytes = mainPyFile.bytes
+        def provPyBytes = provPyFile.bytes
+        def mainPySha = sha256HexForBytes(mainPyBytes)
+        def provPySha = sha256HexForBytes(provPyBytes)
         def installer = i1BootstrapTemplate.getText('UTF-8')
                 .replace('@@I1_BOOTSTRAP_VERSION@@', i1BootstrapVersion)
                 .replace('@@EXPECTED_CTL_SHA256@@', ctlSha)
+                .replace('@@EXPECTED_MAIN_PY_SHA256@@', mainPySha)
+                .replace('@@EXPECTED_PROVISION_PY_SHA256@@', provPySha)
                 .replace('@@I1_CTL_B64_BODY@@', ctlB64)
+                .replace('@@I1_MAIN_PY_B64_BODY@@', mainPyBytes.encodeBase64().toString())
+                .replace('@@I1_PROVISION_PY_B64_BODY@@', provPyBytes.encodeBase64().toString())
         def installerSha = sha256HexForBytes(installer.getBytes('UTF-8'))
 
         i1AssetsDir.mkdirs()
@@ -101,10 +111,8 @@ tasks.register('syncI1Assets') {
         new File(i1AssetsDir, 'serialusb-runtimectl').bytes = ctlBytes
         new File(i1AssetsDir, 'i1-bootstrap-runtimectl.sh').setText(installer, 'UTF-8')
         new File(i1AssetsDir, 'runtime-source-pin.json').setText(pinText, 'UTF-8')
-        new File(i1AssetsDir, 'serialusb_runtimectl_main.py').bytes =
-                file("${i1ScriptsDir}/serialusb/serialusb_runtimectl_main.py").bytes
-        new File(i1AssetsDir, 'runtime_i3_provision.py').bytes =
-                file("${i1ScriptsDir}/serialusb/runtime_i3_provision.py").bytes
+        new File(i1AssetsDir, 'serialusb_runtimectl_main.py').bytes = mainPyBytes
+        new File(i1AssetsDir, 'runtime_i3_provision.py').bytes = provPyBytes
 
         def pkgDir = new File(i1GeneratedJavaDir, 'com/tb/serialusbmanager/bootstrap')
         pkgDir.mkdirs()

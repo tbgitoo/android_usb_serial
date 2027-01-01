@@ -26,10 +26,12 @@ import androidx.core.view.WindowInsetsCompat;
 
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.button.MaterialButton;
+import com.tb.serialusbmanager.runtime.TermuxApiPackageGate;
 import com.tb.serialusbmanager.runtime.TermuxRuntimePrerequisites;
 import com.tb.serialusbmanager.ui.BackendSetupDialogs;
 import com.tb.serialusbmanager.ui.ExternalAppLaunch;
 import com.tb.serialusbmanager.ui.ManagerStatusIndex;
+import com.tb.serialusbmanager.ui.AutomatedBackendSetupDialogs;
 import com.tb.serialusbmanager.ui.RuntimeControlPolicy;
 import com.tb.serialusbmanager.ui.RuntimeUiCoordinator;
 import com.tb.serialusbmanager.ui.SerialStatusFormatter;
@@ -63,7 +65,9 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
     private boolean usbReceiverRegistered;
     private @Nullable RuntimeUiCoordinator runtimeCoordinator;
     private @Nullable RuntimeUiCoordinator.RuntimeUiState runtimeUiState;
-    private @Nullable AlertDialog termuxApiPkgInstallProgressDialog;
+    private @Nullable AlertDialog automatedBackendSetupProgressDialog;
+    private boolean wasAutomatedBackendSetupInProgress;
+    private @Nullable AlertDialog termuxApiPkgProgressDialog;
     private boolean wasTermuxApiPkgInstallInFlight;
 
     private final BroadcastReceiver usbChangeReceiver =
@@ -116,10 +120,9 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
         MaterialButton copyJsonButton = findViewById(R.id.button_copy_json);
         copyJsonButton.setOnClickListener(v -> copyJsonToClipboard());
 
-        buttonInstallBackend.setOnClickListener(
-                v -> BackendSetupDialogs.showInstallBackendPrerequisite(this));
+        buttonInstallBackend.setOnClickListener(v -> onInstallBackendOrNativeToolingClicked());
         buttonVerify.setOnClickListener(v -> runtimeCoordinator.requestVerify());
-        buttonInstall.setOnClickListener(v -> confirmInstall());
+        buttonInstall.setOnClickListener(v -> offerNativeRuntimeInstallConsent());
         buttonRepair.setOnClickListener(v -> confirmRepair());
         buttonStartManager.setOnClickListener(v -> runtimeCoordinator.requestStartManager());
 
@@ -154,7 +157,8 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
     public void onRuntimeUiUpdate(RuntimeUiCoordinator.RuntimeUiState state) {
         runtimeUiState = state;
         bindRuntimePanel(state);
-        updateTermuxApiPkgInstallUi(state);
+        updateAutomatedBackendSetupProgress(state);
+        updateTermuxApiPkgInstallProgress(state);
         refreshEnumeration();
     }
 
@@ -170,47 +174,80 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
         new AlertDialog.Builder(this)
                 .setTitle(R.string.first_launch_setup_title)
                 .setMessage(R.string.first_launch_setup_message)
-                .setPositiveButton(R.string.first_launch_install, (d, w) -> confirmInstall())
+                .setPositiveButton(
+                        R.string.first_launch_install,
+                        (d, w) -> AutomatedBackendSetupDialogs.show(this, true))
                 .setNegativeButton(R.string.first_launch_later, (d, w) -> runtimeCoordinator.markSetupDeferred())
                 .show();
     }
 
-    private void updateTermuxApiPkgInstallUi(RuntimeUiCoordinator.RuntimeUiState state) {
-        boolean inFlight = state.termuxApiPkgInstallInFlight;
-        if (inFlight) {
+    private void updateAutomatedBackendSetupProgress(RuntimeUiCoordinator.RuntimeUiState state) {
+        boolean inProgress = state.automatedBackendSetupInProgress;
+        if (inProgress) {
+            String message =
+                    state.provisionSummary.isEmpty()
+                            ? getString(R.string.backend_setup_automated_progress_starting)
+                            : state.provisionSummary;
+            if (automatedBackendSetupProgressDialog == null
+                    || !automatedBackendSetupProgressDialog.isShowing()) {
+                automatedBackendSetupProgressDialog =
+                        new AlertDialog.Builder(this)
+                                .setTitle(R.string.backend_setup_automated_progress_title)
+                                .setMessage(message)
+                                .setCancelable(false)
+                                .create();
+                automatedBackendSetupProgressDialog.show();
+            } else {
+                automatedBackendSetupProgressDialog.setMessage(message);
+            }
+        } else if (automatedBackendSetupProgressDialog != null
+                && automatedBackendSetupProgressDialog.isShowing()) {
+            automatedBackendSetupProgressDialog.dismiss();
+            automatedBackendSetupProgressDialog = null;
+        }
+        if (wasAutomatedBackendSetupInProgress && !inProgress) {
+            if (state.transportMessage != null && !state.transportMessage.isEmpty()) {
+                Toast.makeText(this, state.transportMessage, Toast.LENGTH_LONG).show();
+            } else if (!state.provisionSummary.isEmpty()
+                    && state.provisionSummary.equals(
+                            getString(R.string.backend_setup_automated_succeeded))) {
+                Toast.makeText(this, R.string.backend_setup_automated_succeeded, Toast.LENGTH_LONG)
+                        .show();
+            }
+        }
+        wasAutomatedBackendSetupInProgress = inProgress;
+    }
+
+    private void updateTermuxApiPkgInstallProgress(RuntimeUiCoordinator.RuntimeUiState state) {
+        boolean inProgress =
+                state.termuxApiPkgInstallInFlight && !state.automatedBackendSetupInProgress;
+        if (inProgress) {
             String message =
                     state.provisionSummary.isEmpty()
                             ? getString(R.string.backend_setup_pkg_install_progress_message)
                             : state.provisionSummary;
-            if (termuxApiPkgInstallProgressDialog == null
-                    || !termuxApiPkgInstallProgressDialog.isShowing()) {
-                termuxApiPkgInstallProgressDialog =
+            if (termuxApiPkgProgressDialog == null || !termuxApiPkgProgressDialog.isShowing()) {
+                termuxApiPkgProgressDialog =
                         new AlertDialog.Builder(this)
                                 .setTitle(R.string.backend_setup_pkg_install_progress_title)
                                 .setMessage(message)
                                 .setCancelable(false)
                                 .create();
-                termuxApiPkgInstallProgressDialog.show();
+                termuxApiPkgProgressDialog.show();
             } else {
-                termuxApiPkgInstallProgressDialog.setMessage(message);
+                termuxApiPkgProgressDialog.setMessage(message);
             }
-        } else if (termuxApiPkgInstallProgressDialog != null
-                && termuxApiPkgInstallProgressDialog.isShowing()) {
-            termuxApiPkgInstallProgressDialog.dismiss();
-            termuxApiPkgInstallProgressDialog = null;
+        } else if (termuxApiPkgProgressDialog != null && termuxApiPkgProgressDialog.isShowing()) {
+            termuxApiPkgProgressDialog.dismiss();
+            termuxApiPkgProgressDialog = null;
         }
-        if (wasTermuxApiPkgInstallInFlight && !inFlight) {
-            if (TermuxRuntimePrerequisites.backendSetupComplete(this)) {
-                Toast.makeText(
-                                this,
-                                R.string.backend_setup_pkg_install_succeeded,
-                                Toast.LENGTH_LONG)
-                        .show();
-            } else if (state.transportMessage != null && !state.transportMessage.isEmpty()) {
-                Toast.makeText(this, state.transportMessage, Toast.LENGTH_LONG).show();
-            }
+        if (wasTermuxApiPkgInstallInFlight
+                && !state.termuxApiPkgInstallInFlight
+                && TermuxApiPackageGate.isInstalled()) {
+            Toast.makeText(this, R.string.backend_setup_pkg_install_succeeded, Toast.LENGTH_LONG)
+                    .show();
         }
-        wasTermuxApiPkgInstallInFlight = inFlight;
+        wasTermuxApiPkgInstallInFlight = state.termuxApiPkgInstallInFlight;
     }
 
     private void bindRuntimePanel(RuntimeUiCoordinator.RuntimeUiState state) {
@@ -218,6 +255,8 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
 
         if (backendPrereq) {
             runtimeInstallView.setText(R.string.runtime_backend_not_installed);
+        } else if (state.nativeUsbInstallInProgress) {
+            runtimeInstallView.setText(R.string.runtime_install_in_progress);
         } else {
             switch (state.installUi) {
                 case VALID:
@@ -270,15 +309,35 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
 
         if (backendPrereq) {
             buttonInstallBackend.setVisibility(View.VISIBLE);
+            if (TermuxApiPackageGate.isInstalled()) {
+                buttonInstallBackend.setText(R.string.action_install_native_usb_tooling);
+            } else {
+                buttonInstallBackend.setText(R.string.action_install_backend);
+            }
             buttonVerify.setVisibility(View.GONE);
             buttonInstall.setVisibility(View.GONE);
             buttonRepair.setVisibility(View.GONE);
             buttonStartManager.setVisibility(View.GONE);
         } else {
+            boolean offerNativeInstall =
+                    state.installUi == RuntimeControlPolicy.InstallUiState.UNKNOWN
+                            || state.installUi == RuntimeControlPolicy.InstallUiState.MISSING;
+            boolean showVerify =
+                    state.installUi == RuntimeControlPolicy.InstallUiState.VALID
+                            || state.installUi == RuntimeControlPolicy.InstallUiState.INVALID;
+
             buttonInstallBackend.setVisibility(View.GONE);
-            buttonVerify.setVisibility(View.VISIBLE);
-            buttonInstall.setVisibility(
-                    RuntimeControlPolicy.showInstall(state.installUi) ? View.VISIBLE : View.GONE);
+            buttonVerify.setVisibility(showVerify ? View.VISIBLE : View.GONE);
+            if (offerNativeInstall) {
+                buttonInstall.setVisibility(View.VISIBLE);
+                buttonInstall.setText(R.string.action_install_native_usb_tooling);
+            } else {
+                buttonInstall.setVisibility(
+                        RuntimeControlPolicy.showInstall(state.installUi)
+                                ? View.VISIBLE
+                                : View.GONE);
+                buttonInstall.setText(R.string.action_install);
+            }
             buttonRepair.setVisibility(
                     RuntimeControlPolicy.showRepair(state.installUi) ? View.VISIBLE : View.GONE);
             buttonStartManager.setVisibility(
@@ -287,22 +346,41 @@ public class MainActivity extends AppCompatActivity implements RuntimeUiCoordina
                             : View.GONE);
         }
 
-        boolean busy = state.longOpInFlight;
+        boolean busy =
+                state.longOpInFlight
+                        || state.nativeUsbInstallInProgress
+                        || state.automatedBackendSetupInProgress;
         buttonInstall.setEnabled(!busy);
         buttonRepair.setEnabled(!busy);
+        buttonInstallBackend.setEnabled(!busy);
+        buttonVerify.setEnabled(!busy);
     }
 
-    private void confirmInstall() {
-        new AlertDialog.Builder(this)
-                .setTitle(R.string.confirm_install_title)
-                .setMessage(R.string.confirm_install_message)
-                .setPositiveButton(R.string.confirm_proceed, (d, w) -> {
-                    if (!runtimeCoordinator.requestInstall()) {
-                        Toast.makeText(this, R.string.duplicate_op_toast, Toast.LENGTH_SHORT).show();
-                    }
-                })
-                .setNegativeButton(R.string.confirm_cancel, null)
-                .show();
+    private void onInstallBackendOrNativeToolingClicked() {
+        if (TermuxApiPackageGate.isInstalled()) {
+            AutomatedBackendSetupDialogs.show(this, true);
+            return;
+        }
+        TermuxRuntimePrerequisites.BlockReason reason =
+                TermuxRuntimePrerequisites.blockReason(this);
+        if (reason == TermuxRuntimePrerequisites.BlockReason.TERMUX_API_PKG_NOT_INSTALLED
+                || reason == TermuxRuntimePrerequisites.BlockReason.TERMUX_API_PKG_INSTALLING) {
+            if (reason == TermuxRuntimePrerequisites.BlockReason.TERMUX_API_PKG_INSTALLING) {
+                Toast.makeText(
+                                this,
+                                R.string.backend_setup_pkg_install_in_progress,
+                                Toast.LENGTH_SHORT)
+                        .show();
+                return;
+            }
+            BackendSetupDialogs.showTermuxApiPkgInstallConfirm(this);
+            return;
+        }
+        BackendSetupDialogs.showInstallBackendPrerequisite(this);
+    }
+
+    private void offerNativeRuntimeInstallConsent() {
+        AutomatedBackendSetupDialogs.show(this, true);
     }
 
     private void confirmRepair() {

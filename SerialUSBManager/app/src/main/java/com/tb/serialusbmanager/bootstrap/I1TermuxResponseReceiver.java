@@ -16,6 +16,7 @@ public class I1TermuxResponseReceiver extends BroadcastReceiver {
                     + " err=" + errorCode);
             I1LastEvents.recordBootstrap(requestId, ok, bootstrapVersion, errorCode);
             I1PendingRequests.complete(requestId);
+            I1BootstrapNotifier.dispatch(requestId, ok, errorCode);
         });
     }
 }

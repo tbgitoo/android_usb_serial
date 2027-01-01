@@ -4,6 +4,8 @@ set -euo pipefail
 
 readonly BOOTSTRAP_VERSION="@@I1_BOOTSTRAP_VERSION@@"
 readonly EXPECTED_CTL_SHA256="@@EXPECTED_CTL_SHA256@@"
+readonly EXPECTED_MAIN_PY_SHA256="@@EXPECTED_MAIN_PY_SHA256@@"
+readonly EXPECTED_PROVISION_PY_SHA256="@@EXPECTED_PROVISION_PY_SHA256@@"
 readonly LIB_DIR="${HOME}/.local/lib/serialusb"
 readonly CTL_PATH="${LIB_DIR}/serialusb-runtimectl"
 readonly I1_ROOT="${HOME}/.android_usb_serial/i1-bootstrap"
@@ -79,6 +81,38 @@ install_embedded_ctl() {
     printf '%s' "$tmp"
 }
 
+install_embedded_python_bundle() {
+    local main_dest="${LIB_DIR}/serialusb_runtimectl_main.py"
+    local prov_dest="${LIB_DIR}/runtime_i3_provision.py"
+    local tmp main_sha prov_sha
+
+    umask 077
+    tmp="${main_dest}.staging.$$"
+    base64 -d >"$tmp" <<'@@I1_MAIN_PY_B64@@'
+@@I1_MAIN_PY_B64_BODY@@
+@@I1_MAIN_PY_B64@@
+    main_sha="$(sha256_file "$tmp")"
+    if [[ "$main_sha" != "$EXPECTED_MAIN_PY_SHA256" ]]; then
+        rm -f "$tmp"
+        return 1
+    fi
+    chmod 755 "$tmp"
+    mv -f "$tmp" "$main_dest"
+
+    tmp="${prov_dest}.staging.$$"
+    base64 -d >"$tmp" <<'@@I1_PROVISION_PY_B64@@'
+@@I1_PROVISION_PY_B64_BODY@@
+@@I1_PROVISION_PY_B64@@
+    prov_sha="$(sha256_file "$tmp")"
+    if [[ "$prov_sha" != "$EXPECTED_PROVISION_PY_SHA256" ]]; then
+        rm -f "$tmp"
+        return 1
+    fi
+    chmod 755 "$tmp"
+    mv -f "$tmp" "$prov_dest"
+    return 0
+}
+
 started="$(now_iso)"
 write_op_atomic "{\"operation_id\":\"$OPERATION_ID\",\"request_id\":\"$REQUEST_ID\",\"op\":\"i1_bootstrap_runtimectl\",\"bootstrap_version\":\"$BOOTSTRAP_VERSION\",\"state\":\"running\",\"started_at\":\"$started\",\"updated_at\":\"$started\"}"
 
@@ -95,6 +129,12 @@ fi
 if [[ -f "$CTL_PATH" && -x "$CTL_PATH" ]]; then
     actual_sha="$(sha256_file "$CTL_PATH")"
     if [[ "$actual_sha" == "$EXPECTED_CTL_SHA256" ]]; then
+        if ! install_embedded_python_bundle; then
+            finished="$(now_iso)"
+            write_op_atomic "{\"operation_id\":\"$OPERATION_ID\",\"request_id\":\"$REQUEST_ID\",\"op\":\"i1_bootstrap_runtimectl\",\"bootstrap_version\":\"$BOOTSTRAP_VERSION\",\"state\":\"failed\",\"started_at\":\"$started\",\"finished_at\":\"$finished\",\"updated_at\":\"$finished\",\"error\":{\"code\":\"ctl_python_bundle_failed\",\"message\":\"failed to stage serialusb_runtimectl_main.py or runtime_i3_provision.py\"}}"
+            notify_broadcast false "ctl_python_bundle_failed"
+            exit 7
+        fi
         finished="$(now_iso)"
         write_op_atomic "{\"operation_id\":\"$OPERATION_ID\",\"request_id\":\"$REQUEST_ID\",\"op\":\"i1_bootstrap_runtimectl\",\"bootstrap_version\":\"$BOOTSTRAP_VERSION\",\"state\":\"succeeded\",\"started_at\":\"$started\",\"finished_at\":\"$finished\",\"updated_at\":\"$finished\",\"result\":{\"already_installed\":true,\"ctl_sha256\":\"$actual_sha\"}}"
         notify_broadcast true
@@ -115,6 +155,13 @@ if [[ "$staged_sha" != "$EXPECTED_CTL_SHA256" ]]; then
 fi
 mv -f "$staged" "$CTL_PATH"
 chmod 755 "$CTL_PATH"
+
+if ! install_embedded_python_bundle; then
+    finished="$(now_iso)"
+    write_op_atomic "{\"operation_id\":\"$OPERATION_ID\",\"request_id\":\"$REQUEST_ID\",\"op\":\"i1_bootstrap_runtimectl\",\"bootstrap_version\":\"$BOOTSTRAP_VERSION\",\"state\":\"failed\",\"started_at\":\"$started\",\"finished_at\":\"$finished\",\"updated_at\":\"$finished\",\"error\":{\"code\":\"ctl_python_bundle_failed\",\"message\":\"failed to stage serialusb_runtimectl_main.py or runtime_i3_provision.py\"}}"
+    notify_broadcast false "ctl_python_bundle_failed"
+    exit 7
+fi
 
 finished="$(now_iso)"
 upgraded="false"
