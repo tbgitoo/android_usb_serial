@@ -442,46 +442,55 @@ class I6ArduinoTests(unittest.TestCase):
         )
         self.assertNotEqual(usb_manifest, arduino_manifest)
 
-    def test_git_clean_enough_allows_untracked_only(self):
+    def test_git_clean_enough_whitelist(self):
         ri6 = load_i6()
 
-        with mock.patch.object(
-            ri6,
-            "git_porcelain",
-            return_value=[
-                "?? inventory.yaml",
-                "?? library_index.json",
-                "?? package_index.json",
-            ],
-        ):
-            self.assertTrue(
-                ri6.git_clean_enough("/fake/arduino-cli")
-            )
+        cases = [
+            (
+                "/fake/arduino-cli",
+                ["?? inventory.yaml", "?? package_index.json"],
+                True,
+            ),
+            (
+                "/fake/serial-discovery",
+                [
+                    " M sync/sync_linux.go",
+                    "?? sync/manager_ipc_android.go",
+                    "?? sync/sync_android.go",
+                ],
+                True,
+            ),
+            (
+                "/fake/ctags",
+                [" M configure.ac", "?? configure.ac.orig"],
+                True,
+            ),
+            (
+                "/fake/arduino-cli",
+                [" M internal/cli/configuration/configuration.go"],
+                False,
+            ),
+            (
+                "/fake/serial-discovery",
+                [" D sync/sync_linux.go"],
+                False,
+            ),
+            (
+                "/fake/ctags",
+                ["?? unexpected.c"],
+                False,
+            ),
+        ]
 
-        with mock.patch.object(
-            ri6,
-            "git_porcelain",
-            return_value=[
-                " M internal/cli/configuration/configuration.go",
-                "?? inventory.yaml",
-            ],
-        ):
-            self.assertFalse(
-                ri6.git_clean_enough("/fake/arduino-cli")
-            )
-
-        with mock.patch.object(
-            ri6,
-            "git_porcelain",
-            return_value=[
-                " D internal/cli/configuration/configuration.go",
-            ],
-        ):
-            self.assertFalse(
-                ri6.git_clean_enough("/fake/arduino-cli")
-            )
-
-
+        for repo, status, expected in cases:
+            with self.subTest(repo=repo, status=status):
+                with mock.patch.object(
+                    ri6, "git_porcelain", return_value=status
+                ):
+                    self.assertEqual(
+                        ri6.git_clean_enough(repo),
+                        expected,
+                    )
 
 if __name__ == "__main__":
     unittest.main()
