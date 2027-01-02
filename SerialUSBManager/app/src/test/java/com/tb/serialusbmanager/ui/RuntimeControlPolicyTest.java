@@ -16,6 +16,16 @@ public class RuntimeControlPolicyTest {
                 RuntimeControlPolicy.primaryAction(install, false));
         assertFalse(RuntimeControlPolicy.showRepair(install));
         assertTrue(RuntimeControlPolicy.showStartManager(install, false));
+        assertFalse(RuntimeControlPolicy.showStopManager(install, false, false));
+    }
+
+    @Test
+    public void validInstallRunningManagerOffersStopNotStart() {
+        RuntimeControlPolicy.InstallUiState install =
+                RuntimeControlPolicy.installState(true, true, true, true);
+        assertFalse(RuntimeControlPolicy.showStartManager(install, true));
+        assertTrue(RuntimeControlPolicy.showStopManager(install, true, false));
+        assertFalse(RuntimeControlPolicy.showStopManager(install, true, true));
     }
 
     @Test

@@ -116,8 +116,22 @@ public final class ArduinoUiCoordinator {
         }
     }
 
+    /** Same gate as USB ctl probe/install — independent of USB device attach. */
+    private boolean ctlReady() {
+        return TermuxRuntimePrerequisites.mayInvokeInstalledRuntimeCtl(appContext);
+    }
+
     public void onResume() {
-        if (TermuxRuntimePrerequisites.mayDispatchRuntimeCtl(appContext)) {
+        refreshFromRuntimeState();
+    }
+
+    /** Call when RUNTIME panel reports valid install (async after provisioning). */
+    public void onUsbRuntimeReady() {
+        refreshFromRuntimeState();
+    }
+
+    private void refreshFromRuntimeState() {
+        if (ctlReady()) {
             requestProbe();
         } else {
             publish();
@@ -141,7 +155,7 @@ public final class ArduinoUiCoordinator {
     }
 
     private boolean beginLong(String op) {
-        if (longOpInFlight || !TermuxRuntimePrerequisites.mayDispatchRuntimeCtl(appContext)) {
+        if (longOpInFlight || !ctlReady()) {
             return false;
         }
         String requestId = UUID.randomUUID().toString();
@@ -159,7 +173,7 @@ public final class ArduinoUiCoordinator {
     }
 
     private void dispatchShort(String op) {
-        if (!TermuxRuntimePrerequisites.mayDispatchRuntimeCtl(appContext)) {
+        if (!ctlReady()) {
             publish();
             return;
         }
@@ -175,7 +189,7 @@ public final class ArduinoUiCoordinator {
     }
 
     private void publish() {
-        boolean transportReady = TermuxRuntimePrerequisites.mayDispatchRuntimeCtl(appContext);
+        boolean transportReady = ctlReady();
         String summary;
         if (!transportReady) {
             summary = appContext.getString(R.string.arduino_transport_unavailable);

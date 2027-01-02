@@ -64,6 +64,7 @@ public final class RuntimeTransport {
                 || "install".equals(op)
                 || "repair".equals(op)
                 || "start_manager".equals(op)
+                || "stop_manager".equals(op)
                 || "version".equals(op)
                 || "i2_simulate_long".equals(op)
                 || "i2_simulate_complete".equals(op)

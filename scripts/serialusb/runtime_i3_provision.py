@@ -244,6 +244,87 @@ def ipc_ping_detail(sock: str) -> Tuple[bool, Optional[dict]]:
         return False, None
 
 
+def ipc_call(
+    sock: str,
+    method: str,
+    params: dict,
+    *,
+    req_id: str = "ri3",
+    timeout: float = 8.0,
+) -> Tuple[Optional[dict], Optional[dict]]:
+    req = {"ipc_version": 1, "id": req_id[:8], "method": method, "params": params}
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(timeout)
+    try:
+        s.connect(sock)
+    except (FileNotFoundError, ConnectionRefusedError, OSError) as exc:
+        return None, {"code": "manager_unreachable", "message": str(exc)}
+    except socket.timeout:
+        return None, {"code": "manager_unreachable", "message": "connect timeout"}
+    try:
+        s.sendall((json.dumps(req) + "\n").encode())
+        buf = b""
+        while b"\n" not in buf:
+            chunk = s.recv(65536)
+            if not chunk:
+                break
+            buf += chunk
+        line = buf.decode().strip()
+        if not line:
+            return None, {"code": "manager_unreachable", "message": "empty ipc response"}
+        return json.loads(line), None
+    except socket.timeout:
+        return None, {"code": "manager_unreachable", "message": "ipc read timeout"}
+    finally:
+        s.close()
+
+
+STATES_REQUIRING_DISCONNECT = frozenset(
+    {
+        "pty_active",
+        "bridge_starting",
+        "authorization_pending",
+        "stale",
+    }
+)
+
+
+def disconnect_active_serial_sessions(p: Dict[str, str]) -> Tuple[List[str], List[dict]]:
+    """Issue DISCONNECT_SERIAL for sessions that must be torn down before stopping the manager."""
+    disconnected: List[str] = []
+    errors: List[dict] = []
+    sock = p["sock"]
+    if not manager_running(sock):
+        return disconnected, errors
+    gs, err = ipc_call(sock, "GET_STATUS", {}, timeout=20.0)
+    if err:
+        errors.append(err)
+        return disconnected, errors
+    devices = ((gs or {}).get("result") or {}).get("devices") or []
+    for dev in devices:
+        if not isinstance(dev, dict):
+            continue
+        state = str(dev.get("state", ""))
+        path = str(dev.get("usb_path", ""))
+        if state not in STATES_REQUIRING_DISCONNECT or not path:
+            continue
+        dr, derr = ipc_call(sock, "DISCONNECT_SERIAL", {"usb_path": path}, timeout=60.0)
+        if derr:
+            errors.append({"usb_path": path, **derr})
+        elif dr and dr.get("ok"):
+            disconnected.append(path)
+        else:
+            ipc_err = (dr or {}).get("error") or {}
+            errors.append(
+                {
+                    "usb_path": path,
+                    "code": ipc_err.get("code", "disconnect_failed"),
+                    "message": ipc_err.get("message", ""),
+                }
+            )
+    return disconnected, errors
+
+
 def manager_pid_path(p: Dict[str, str]) -> str:
     return os.path.join(p["run_dir"], "manager.pid")
 
@@ -329,6 +410,35 @@ def runtime_installation_status(p: Dict[str, str]) -> dict:
         "errors": errors,
         "manifest_present": os.path.isfile(p["manifest"]),
     }
+
+
+def stop_manager_process(p: Dict[str, str]) -> Tuple[bool, dict]:
+    inst = runtime_installation_status(p)
+    if not inst["valid"]:
+        return False, {"code": "runtime_not_valid", "installation": inst}
+    disconnected, disc_errors = disconnect_active_serial_sessions(p)
+    if not manager_running(p["sock"]):
+        return True, {
+            "stopped": True,
+            "already_stopped": True,
+            "disconnected_usb_paths": disconnected,
+            "disconnect_errors": disc_errors,
+            "manager_ipc": manager_ipc_status(p),
+            "installation": inst,
+        }
+    stopped = stop_manager_gracefully(p)
+    body = {
+        "stopped": stopped,
+        "already_stopped": False,
+        "disconnected_usb_paths": disconnected,
+        "disconnect_errors": disc_errors,
+        "manager_ipc": manager_ipc_status(p),
+        "installation": inst,
+    }
+    if not stopped:
+        body["code"] = "manager_stop_failed"
+        body["message"] = "manager did not exit after SIGTERM"
+    return stopped, body
 
 
 def start_manager_process(p: Dict[str, str]) -> Tuple[bool, dict]:
@@ -685,6 +795,7 @@ def install_or_repair(p: Dict[str, str], repair: bool, op_cb) -> Tuple[bool, dic
     manager_stopped_for_repair = False
     if repair and mgr_run:
         op_cb("stop_manager", {"reason": "repair"})
+        disconnect_active_serial_sessions(p)
         if stop_manager_gracefully(p):
             manager_stopped_for_repair = True
             mgr_run = False

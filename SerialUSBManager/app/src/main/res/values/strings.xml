@@ -23,7 +23,7 @@
     <string name="arduino_status_valid">Arduino: installed and verified</string>
     <string name="arduino_status_incomplete">Arduino: incomplete or outdated</string>
     <string name="arduino_install_in_progress">Arduino: install/repair in progress (Termux)</string>
-    <string name="arduino_transport_unavailable">Arduino: Termux ctl unavailable</string>
+    <string name="arduino_transport_unavailable">Arduino: finish USB runtime setup (ctl on device) first</string>
     <string name="action_arduino_info">Arduino info</string>
     <string name="action_arduino_verify">Verify Arduino</string>
     <string name="action_arduino_install">Install Arduino tooling</string>
@@ -62,10 +62,15 @@
     <string name="confirm_update_repair_title">Update native USB runtime?</string>
     <string name="confirm_update_repair_message">This fetches and builds the APK-pinned commit in Termux (same as repair). It may take several minutes.</string>
     <string name="action_start_manager">Start manager</string>
+    <string name="action_stop_manager">Stop manager</string>
     <string name="runtime_ctl_missing_on_device">serialusb-runtimectl is not installed in Termux yet. Run Install native USB tooling or Refresh.</string>
     <string name="runtime_start_manager_in_progress">Starting native USB manager…</string>
     <string name="runtime_start_manager_succeeded">Manager started.</string>
     <string name="runtime_start_manager_already_running">Manager already running.</string>
+    <string name="runtime_stop_manager_in_progress">Stopping native USB manager…</string>
+    <string name="runtime_stop_manager_succeeded">Manager stopped.</string>
+    <string name="runtime_stop_manager_already_stopped">Manager already stopped.</string>
+    <string name="runtime_manager_stopping">Stopping…</string>
 
     <string name="serial_manager_state">Manager state: %1$s</string>
     <string name="serial_apk_permission">APK permission: %1$s</string>

@@ -69,6 +69,7 @@ public class MainActivity extends AppCompatActivity
     private MaterialButton buttonInstall;
     private MaterialButton buttonRepair;
     private MaterialButton buttonStartManager;
+    private MaterialButton buttonStopManager;
 
     private TextView arduinoStatusView;
     private MaterialButton buttonArduinoInfo;
@@ -77,6 +78,7 @@ public class MainActivity extends AppCompatActivity
     private MaterialButton buttonArduinoRepair;
     private @Nullable ArduinoUiCoordinator arduinoCoordinator;
     private @Nullable ArduinoUiCoordinator.ArduinoUiState arduinoUiState;
+    private boolean arduinoSyncedAfterRuntimeValid;
 
     private @Nullable UsbEnumeration currentEnumeration;
     private boolean usbReceiverRegistered;
@@ -142,6 +144,7 @@ public class MainActivity extends AppCompatActivity
         buttonInstall = findViewById(R.id.button_runtime_install);
         buttonRepair = findViewById(R.id.button_runtime_repair);
         buttonStartManager = findViewById(R.id.button_runtime_start_manager);
+        buttonStopManager = findViewById(R.id.button_runtime_stop_manager);
 
         runtimeCoordinator = new RuntimeUiCoordinator(this, this);
         arduinoCoordinator = new ArduinoUiCoordinator(this, this);
@@ -164,6 +167,7 @@ public class MainActivity extends AppCompatActivity
         buttonInstall.setOnClickListener(v -> offerNativeRuntimeInstallConsent());
         buttonRepair.setOnClickListener(v -> confirmRepair());
         buttonStartManager.setOnClickListener(v -> runtimeCoordinator.requestStartManager());
+        buttonStopManager.setOnClickListener(v -> runtimeCoordinator.requestStopManager());
 
         buttonArduinoInfo.setOnClickListener(v -> arduinoCoordinator.requestProbe());
         buttonArduinoVerify.setOnClickListener(v -> arduinoCoordinator.requestVerify());
@@ -176,6 +180,9 @@ public class MainActivity extends AppCompatActivity
     private void onManualRefresh() {
         refreshEnumeration();
         runtimeCoordinator.refreshAll();
+        if (arduinoCoordinator != null) {
+            arduinoCoordinator.onUsbRuntimeReady();
+        }
     }
 
     @Override
@@ -264,6 +271,14 @@ public class MainActivity extends AppCompatActivity
         updateAutomatedBackendSetupProgress(state);
         updateTermuxApiPkgInstallProgress(state);
         refreshEnumeration();
+        if (state.installUi == RuntimeControlPolicy.InstallUiState.VALID) {
+            if (!arduinoSyncedAfterRuntimeValid && arduinoCoordinator != null) {
+                arduinoSyncedAfterRuntimeValid = true;
+                arduinoCoordinator.onUsbRuntimeReady();
+            }
+        } else {
+            arduinoSyncedAfterRuntimeValid = false;
+        }
     }
 
     @Override
@@ -402,6 +417,8 @@ public class MainActivity extends AppCompatActivity
 
         if (state.installUi == RuntimeControlPolicy.InstallUiState.TRANSPORT_UNAVAILABLE) {
             runtimeManagerView.setText(R.string.runtime_manager_unknown);
+        } else if (state.managerStopInProgress) {
+            runtimeManagerView.setText(R.string.runtime_manager_stopping);
         } else if (state.managerStartAwaitingStatus) {
             runtimeManagerView.setText(R.string.runtime_manager_starting);
         } else if (state.managerOperational) {
@@ -443,6 +460,7 @@ public class MainActivity extends AppCompatActivity
             buttonInstall.setVisibility(View.GONE);
             buttonRepair.setVisibility(View.GONE);
             buttonStartManager.setVisibility(View.GONE);
+            buttonStopManager.setVisibility(View.GONE);
         } else {
             boolean offerNativeInstall =
                     (state.installUi == RuntimeControlPolicy.InstallUiState.UNKNOWN
@@ -474,16 +492,26 @@ public class MainActivity extends AppCompatActivity
                     RuntimeControlPolicy.showStartManager(state.installUi, state.managerOperational)
                             ? View.VISIBLE
                             : View.GONE);
+            buttonStopManager.setVisibility(
+                    RuntimeControlPolicy.showStopManager(
+                                    state.installUi,
+                                    state.managerOperational,
+                                    state.managerStopInProgress)
+                            ? View.VISIBLE
+                            : View.GONE);
         }
 
         boolean busy =
                 state.longOpInFlight
                         || state.nativeUsbInstallInProgress
-                        || state.automatedBackendSetupInProgress;
+                        || state.automatedBackendSetupInProgress
+                        || state.managerStopInProgress;
         buttonInstall.setEnabled(!busy);
         buttonRepair.setEnabled(!busy);
         buttonInstallBackend.setEnabled(!busy);
         buttonVerify.setEnabled(!busy);
+        buttonStartManager.setEnabled(!busy);
+        buttonStopManager.setEnabled(!busy);
     }
 
     private void onInstallBackendOrNativeToolingClicked() {

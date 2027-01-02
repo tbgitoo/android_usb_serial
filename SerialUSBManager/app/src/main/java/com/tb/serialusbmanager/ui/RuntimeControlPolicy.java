@@ -84,6 +84,11 @@ public final class RuntimeControlPolicy {
         return install == InstallUiState.VALID && !managerPingOk;
     }
 
+    public static boolean showStopManager(
+            InstallUiState install, boolean managerOperational, boolean managerStopInProgress) {
+        return install == InstallUiState.VALID && managerOperational && !managerStopInProgress;
+    }
+
     public static boolean longOpInFlight(String opState) {
         return "pending".equals(opState)
                 || "running".equals(opState)

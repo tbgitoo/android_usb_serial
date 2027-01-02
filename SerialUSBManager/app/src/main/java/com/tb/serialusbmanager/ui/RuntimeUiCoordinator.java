@@ -99,6 +99,8 @@ public final class RuntimeUiCoordinator
         public final boolean managerOperational;
         /** After {@code start_manager} until {@code status} confirms or fails. */
         public final boolean managerStartAwaitingStatus;
+        /** After user {@code stop_manager} until ctl result arrives. */
+        public final boolean managerStopInProgress;
 
         RuntimeUiState(
                 RuntimeProbeModel probe,
@@ -118,7 +120,8 @@ public final class RuntimeUiCoordinator
                 boolean connectSerialUiEnabled,
                 Set<String> termuxAuthLikelyUntilUnplug,
                 boolean managerOperational,
-                boolean managerStartAwaitingStatus) {
+                boolean managerStartAwaitingStatus,
+                boolean managerStopInProgress) {
             this.probe = probe;
             this.manager = manager;
             this.installUi = installUi;
@@ -137,6 +140,7 @@ public final class RuntimeUiCoordinator
             this.termuxAuthLikelyUntilUnplug = termuxAuthLikelyUntilUnplug;
             this.managerOperational = managerOperational;
             this.managerStartAwaitingStatus = managerStartAwaitingStatus;
+            this.managerStopInProgress = managerStopInProgress;
         }
     }
 
@@ -163,8 +167,10 @@ public final class RuntimeUiCoordinator
     /** One {@code start_manager} dispatch from USB attach until all devices unplugged. */
     private boolean autoStartManagerForUsbSession;
     private boolean pendingStartManagerDispatch;
+    private boolean pendingStopManagerDispatch;
     private Set<String> lastForegroundUsbPaths = Collections.emptySet();
     private boolean managerStartAwaitingStatus;
+    private boolean managerStopInProgress;
     private String pendingRequestKind = "";
     private boolean resumed;
     private boolean transportGateCtlInFlight;
@@ -1129,6 +1135,27 @@ public final class RuntimeUiCoordinator
         requestStartManager(false);
     }
 
+    public void requestStopManager() {
+        if (!TermuxRuntimePrerequisites.mayInvokeInstalledRuntimeCtl(appContext)) {
+            transportMessage = appContext.getString(R.string.runtime_ctl_missing_on_device);
+            publish();
+            return;
+        }
+        pendingStopManagerDispatch = true;
+        managerStopInProgress = true;
+        transportMessage = "";
+        provisionSummary = appContext.getString(R.string.runtime_stop_manager_in_progress);
+        publish();
+        dispatchShort("stop_manager", RuntimeConstants.KIND_RUNTIME_RESULT);
+        if (!transportDispatchOk) {
+            pendingStopManagerDispatch = false;
+            managerStopInProgress = false;
+            provisionSummary = "";
+            transportMessage = "Termux RUN_COMMAND unavailable";
+            publish();
+        }
+    }
+
     /** Same ctl refresh policy as {@link #refreshAll()} without operation-record query. */
     private void dispatchManagerStatusIfRuntimeReady() {
         if (!ownsForegroundUi() && !nativeInstallUiActive() && !automatedSetupActive) {
@@ -1732,6 +1759,10 @@ public final class RuntimeUiCoordinator
                 if (pendingStartManagerDispatch) {
                     pendingStartManagerDispatch = false;
                 }
+                if (pendingStopManagerDispatch) {
+                    pendingStopManagerDispatch = false;
+                    managerStopInProgress = false;
+                }
                 JSONObject result = new JSONObject(snapshot.resultJson);
                 boolean installLongOpResult =
                         longOpInFlight
@@ -1786,6 +1817,29 @@ public final class RuntimeUiCoordinator
                                         : appContext.getString(
                                                 R.string.runtime_start_manager_already_running);
                         requestStatus();
+                    } else if (result.has("stopped")) {
+                        boolean stopped = result.optBoolean("stopped", false);
+                        boolean alreadyStopped = result.optBoolean("already_stopped", false);
+                        if (stopped || alreadyStopped) {
+                            managerStartAwaitingStatus = false;
+                            autoStartManagerForUsbSession = false;
+                            lastManagerStatusFailed = false;
+                            clearStartManagerProvisionBanner();
+                            clearStopManagerProvisionBanner();
+                            probeModel = RuntimeProbeModel.applyPartialResult(result, probeModel);
+                            if (stopped && !alreadyStopped) {
+                                managerIndex = ManagerStatusIndex.empty();
+                                provisionSummary =
+                                        appContext.getString(
+                                                R.string.runtime_stop_manager_succeeded);
+                            } else {
+                                provisionSummary =
+                                        appContext.getString(
+                                                R.string.runtime_stop_manager_already_stopped);
+                            }
+                            requestProbe();
+                            requestStatus();
+                        }
                     }
                     if (installLongOpResult) {
                         completeNativeInstallUi(true, null);
@@ -1803,6 +1857,7 @@ public final class RuntimeUiCoordinator
                         managerStartAwaitingStatus = false;
                         autoStartManagerForUsbSession = false;
                         clearStartManagerProvisionBanner();
+                        clearStopManagerProvisionBanner();
                         if (snapshot.errorCode != null) {
                             transportMessage = snapshot.errorCode;
                         }
@@ -2072,6 +2127,17 @@ public final class RuntimeUiCoordinator
         }
     }
 
+    private void clearStopManagerProvisionBanner() {
+        String ok = appContext.getString(R.string.runtime_stop_manager_succeeded);
+        String already = appContext.getString(R.string.runtime_stop_manager_already_stopped);
+        String stopping = appContext.getString(R.string.runtime_stop_manager_in_progress);
+        if (ok.equals(provisionSummary)
+                || already.equals(provisionSummary)
+                || stopping.equals(provisionSummary)) {
+            provisionSummary = "";
+        }
+    }
+
     private boolean managerOperational() {
         if (lastManagerStatusFailed) {
             return false;
@@ -2163,7 +2229,8 @@ public final class RuntimeUiCoordinator
                         connectSerialUiEnabled,
                         Collections.unmodifiableSet(new HashSet<>(termuxAuthLikelyUntilUnplug)),
                         mgrOperational,
-                        managerStartAwaitingStatus);
+                        managerStartAwaitingStatus,
+                        managerStopInProgress);
         mainHandler.post(() -> host.onRuntimeUiUpdate(state));
     }
 
