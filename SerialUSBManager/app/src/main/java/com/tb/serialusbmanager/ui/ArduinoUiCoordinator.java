@@ -1,6 +1,8 @@
 package com.tb.serialusbmanager.ui;
 
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
 
 import androidx.annotation.Nullable;
 
@@ -24,25 +26,33 @@ public final class ArduinoUiCoordinator {
         public final boolean probeAnswered;
         public final boolean healthy;
         public final boolean partialInstall;
+        /** {@code ~/.local/bin/arduino-cli} present per {@code arduino_probe}. */
+        public final boolean arduinoCliPresent;
         public final boolean longOpInFlight;
         public final String summary;
         public final String detail;
+        /** Live install/repair line from {@code arduino-runtimectl-op.json}. */
+        public final String progressLine;
 
         ArduinoUiState(
                 boolean transportReady,
                 boolean probeAnswered,
                 boolean healthy,
                 boolean partialInstall,
+                boolean arduinoCliPresent,
                 boolean longOpInFlight,
                 String summary,
-                String detail) {
+                String detail,
+                String progressLine) {
             this.transportReady = transportReady;
             this.probeAnswered = probeAnswered;
             this.healthy = healthy;
             this.partialInstall = partialInstall;
+            this.arduinoCliPresent = arduinoCliPresent;
             this.longOpInFlight = longOpInFlight;
             this.summary = summary;
             this.detail = detail;
+            this.progressLine = progressLine;
         }
     }
 
@@ -50,16 +60,38 @@ public final class ArduinoUiCoordinator {
         void onArduinoUiUpdate(ArduinoUiState state);
     }
 
+    private static final long ARDUINO_OP_POLL_MS = 2500L;
+
     private final Context appContext;
     private final Host host;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private boolean probeAnswered;
     private boolean healthy;
     private boolean partialInstall;
+    private boolean arduinoCliPresent;
     private boolean longOpInFlight;
     private String pendingOp;
     private @Nullable String pendingRequestId;
     private String detail = "";
+    private String progressLine = "";
+
+    private final Runnable arduinoOpPoll =
+            new Runnable() {
+                @Override
+                public void run() {
+                    if (!longOpInFlight || !ctlReady()) {
+                        return;
+                    }
+                    String rid = UUID.randomUUID().toString();
+                    if (RequestIdValidator.isValidRequestId(rid)) {
+                        RuntimeTransport.queryArduinoOperationRecord(appContext, rid);
+                    }
+                    if (longOpInFlight) {
+                        mainHandler.postDelayed(this, ARDUINO_OP_POLL_MS);
+                    }
+                }
+            };
 
     public ArduinoUiCoordinator(Context context, Host host) {
         this.appContext = context.getApplicationContext();
@@ -67,13 +99,29 @@ public final class ArduinoUiCoordinator {
     }
 
     void onRuntimeSnapshot(RuntimeLastState.Snapshot snapshot) {
+        if (snapshot.transportOutcome != RuntimeLastState.TransportOutcome.RECEIVED) {
+            return;
+        }
+        if (RuntimeConstants.KIND_OPERATION_RECORD.equals(snapshot.kind)
+                && snapshot.resultJson != null) {
+            try {
+                org.json.JSONObject wrapper = new org.json.JSONObject(snapshot.resultJson);
+                if ("arduino".equals(wrapper.optString("domain"))) {
+                    org.json.JSONObject opRec = wrapper.optJSONObject("op_record");
+                    if (opRec != null) {
+                        progressLine = ArduinoInstallProgressFormatter.format(appContext, opRec);
+                        publish();
+                    }
+                }
+            } catch (Exception ignored) {
+                // keep last progress line
+            }
+            return;
+        }
         if (snapshot.requestId == null || pendingRequestId == null) {
             return;
         }
         if (!pendingRequestId.equals(snapshot.requestId)) {
-            return;
-        }
-        if (snapshot.transportOutcome != RuntimeLastState.TransportOutcome.RECEIVED) {
             return;
         }
         if (!RuntimeConstants.KIND_RUNTIME_RESULT.equals(snapshot.kind)) {
@@ -84,6 +132,12 @@ public final class ArduinoUiCoordinator {
         if (pendingOp != null && pendingOp.startsWith("arduino_")) {
             longOpInFlight = false;
             pendingOp = null;
+            stopArduinoOpPolling();
+            if (!snapshot.ok) {
+                progressLine = appContext.getString(R.string.arduino_install_failed_short);
+            } else {
+                progressLine = "";
+            }
         }
         if (snapshot.resultJson != null) {
             try {
@@ -95,6 +149,7 @@ public final class ArduinoUiCoordinator {
                 if (probe != null && probe.has("arduino_ctl_version")) {
                     healthy = probe.optBoolean("healthy", false);
                     partialInstall = probe.optBoolean("partial_installation", false);
+                    arduinoCliPresent = readArduinoCliPresent(probe);
                     detail =
                             probe.optJSONArray("errors") != null
                                     ? probe.optJSONArray("errors").toString()
@@ -142,10 +197,6 @@ public final class ArduinoUiCoordinator {
         dispatchShort("arduino_probe");
     }
 
-    public void requestVerify() {
-        dispatchShort("arduino_verify");
-    }
-
     public boolean requestInstall() {
         return beginLong("arduino_install");
     }
@@ -168,8 +219,19 @@ public final class ArduinoUiCoordinator {
         pendingRequestId = requestId;
         pendingOp = op;
         longOpInFlight = true;
+        progressLine = appContext.getString(R.string.arduino_install_in_progress);
+        startArduinoOpPolling();
         publish();
         return true;
+    }
+
+    private void startArduinoOpPolling() {
+        mainHandler.removeCallbacks(arduinoOpPoll);
+        mainHandler.postDelayed(arduinoOpPoll, 600L);
+    }
+
+    private void stopArduinoOpPolling() {
+        mainHandler.removeCallbacks(arduinoOpPoll);
     }
 
     private void dispatchShort(String op) {
@@ -186,6 +248,15 @@ public final class ArduinoUiCoordinator {
         pendingOp = op;
         RuntimePendingRequests.registerShortOp(requestId);
         publish();
+    }
+
+    private static boolean readArduinoCliPresent(JSONObject probe) {
+        JSONObject installed = probe.optJSONObject("installed");
+        if (installed == null) {
+            return false;
+        }
+        JSONObject cli = installed.optJSONObject("arduino_cli");
+        return cli != null && cli.optBoolean("present", false);
     }
 
     private void publish() {
@@ -210,8 +281,10 @@ public final class ArduinoUiCoordinator {
                         probeAnswered,
                         healthy,
                         partialInstall,
+                        arduinoCliPresent,
                         longOpInFlight,
                         summary,
-                        detail));
+                        detail,
+                        progressLine));
     }
 }

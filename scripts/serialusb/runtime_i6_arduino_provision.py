@@ -174,19 +174,44 @@ def ensure_git_source(
             )
         if not git_clean_enough(repo, allowed_untracked):
             raise RuntimeError(f"dirty_tree:{repo}")
+        op_cb(
+            "git_download",
+            {
+                "repo": os.path.basename(repo.rstrip("/")),
+                "commit": commit,
+                "phase": "present",
+            },
+        )
         return
     parent = os.path.dirname(repo) or "."
     os.makedirs(parent, exist_ok=True)
-    op_cb("git_checkout", {"repo": repo, "commit": commit, "remote": remote})
+    repo_name = os.path.basename(repo.rstrip("/"))
+    op_cb(
+        "git_download",
+        {
+            "repo": repo_name,
+            "remote": remote,
+            "commit": commit,
+            "phase": "clone",
+        },
+    )
     subprocess.check_call(
         ["git", "clone", "--depth", "1", "--no-checkout", remote, repo],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
     )
+    op_cb(
+        "git_download",
+        {"repo": repo_name, "commit": commit, "phase": "fetch"},
+    )
     subprocess.check_call(
         ["git", "-C", repo, "fetch", "--depth", "1", "origin", commit],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
+    )
+    op_cb(
+        "git_download",
+        {"repo": repo_name, "commit": commit, "phase": "checkout"},
     )
     subprocess.check_call(
         ["git", "-C", repo, "checkout", "--detach", "FETCH_HEAD"],
@@ -220,24 +245,108 @@ def apply_patch_if_needed(
     return True, "applied"
 
 
+def _libusb_pkg_config_ok() -> bool:
+    if shutil.which("pkg-config") is None:
+        return False
+    return (
+        subprocess.run(
+            ["pkg-config", "--exists", "libusb-1.0"], capture_output=True, check=False
+        ).returncode
+        == 0
+    )
+
+
+def _arduino_termux_pkg_specs() -> List[Tuple[str, Callable[[], bool]]]:
+    return [
+        ("git", lambda: shutil.which("git") is not None),
+        ("make", lambda: shutil.which("make") is not None),
+        ("clang", lambda: shutil.which("clang") is not None),
+        ("curl", lambda: shutil.which("curl") is not None),
+        ("patch", lambda: shutil.which("patch") is not None),
+        ("pkg-config", lambda: shutil.which("pkg-config") is not None),
+        ("libusb", _libusb_pkg_config_ok),
+        ("golang", lambda: shutil.which("go") is not None),
+        (
+            "autoconf",
+            lambda: shutil.which("autoconf") is not None
+            and shutil.which("autoheader") is not None,
+        ),
+        ("automake", lambda: shutil.which("automake") is not None),
+    ]
+
+
+def arduino_termux_packages_to_install() -> List[str]:
+    """Pkg names still missing for a full I6 install (stable order)."""
+    return [pkg for pkg, satisfied in _arduino_termux_pkg_specs() if not satisfied()]
+
+
 def build_tools_missing(for_install: bool) -> List[str]:
     missing: List[str] = []
     for cmd in ("git", "go", "clang", "make", "patch", "curl"):
         if shutil.which(cmd) is None:
             missing.append(cmd)
     if for_install:
-        for cmd in ("autoheader", "autoconf"):
+        for cmd in ("autoheader", "autoconf", "automake"):
             if shutil.which(cmd) is None:
                 missing.append(cmd)
-    prefix = os.environ.get("PREFIX", "/data/data/com.termux/files/usr")
-    if (
-        subprocess.run(
-            ["pkg-config", "--exists", "libusb-1.0"], capture_output=True, check=False
-        ).returncode
-        != 0
-    ):
+    if not _libusb_pkg_config_ok():
         missing.append("libusb")
     return missing
+
+
+def ensure_arduino_termux_packages(op_cb: OpCb) -> Tuple[bool, dict]:
+    """Install missing Termux build packages one-by-one (APK-visible progress)."""
+    pkgs = arduino_termux_packages_to_install()
+    total = len(pkgs)
+    if total == 0:
+        op_cb("pkg_install", {"phase": "skip", "message": "build packages already present"})
+        return True, {}
+    pkg_bin = shutil.which("pkg")
+    if pkg_bin is None:
+        return False, {
+            "code": "termux_pkg_unavailable",
+            "message": "pkg not found (Termux package manager)",
+        }
+    for index, pkg in enumerate(pkgs, start=1):
+        op_cb(
+            "pkg_install",
+            {"pkg": pkg, "step": index, "total": total, "phase": "start"},
+        )
+        proc = subprocess.run(
+            [pkg_bin, "install", "-y", pkg],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode != 0:
+            tail = (proc.stderr or proc.stdout or "")[-2048:]
+            op_cb(
+                "pkg_install",
+                {
+                    "pkg": pkg,
+                    "step": index,
+                    "total": total,
+                    "phase": "failed",
+                    "stderr_tail": tail,
+                },
+            )
+            return False, {
+                "code": "arduino_pkg_install_failed",
+                "pkg": pkg,
+                "stderr_tail": tail,
+            }
+        op_cb(
+            "pkg_install",
+            {"pkg": pkg, "step": index, "total": total, "phase": "done"},
+        )
+    still = build_tools_missing(for_install=True)
+    if still:
+        return False, {
+            "code": "arduino_build_tools_missing",
+            "missing": still,
+            "message": "packages installed but tools still missing",
+        }
+    return True, {}
 
 
 def go_android_env() -> dict:
@@ -641,13 +750,9 @@ def build_manifest_doc(p: Dict[str, str], pin: dict) -> dict:
 def install_or_repair(
     p: Dict[str, str], repair: bool, op_cb: OpCb
 ) -> Tuple[bool, dict]:
-    miss = build_tools_missing(for_install=True)
-    if miss:
-        return False, {
-            "code": "arduino_build_tools_missing",
-            "missing": miss,
-            "hint": "pkg install -y golang clang make git curl autoconf automake pkg-config libusb",
-        }
+    pkg_ok, pkg_err = ensure_arduino_termux_packages(op_cb)
+    if not pkg_ok:
+        return False, pkg_err
     try:
         pin = load_pin()
     except OSError as e:
@@ -661,24 +766,78 @@ def install_or_repair(
         }
     staging = os.path.join(p["staging_root"], uuid.uuid4().hex[:12])
     os.makedirs(staging, mode=0o700, exist_ok=True)
-    dests: List[str] = []
-    staged: Dict[str, str] = {}
+    dests: List[str] = [dest_abs(p, c) for c in pin["components"]]
+    total = len(pin["components"])
+    backup_dir = os.path.join(p["backup_root"], now_iso().replace(":", ""))
+    op_cb("backup", {"path": backup_dir})
+    backup_installed(dests, backup_dir)
     try:
-        for comp in pin["components"]:
+        for index, comp in enumerate(pin["components"], start=1):
             dest = dest_abs(p, comp)
-            dests.append(dest)
+            comp_name = comp.get("name", comp["id"])
+
+            def unit_op_cb(
+                stage: str,
+                detail: Any,
+                *,
+                _i: int = index,
+                _n: int = total,
+                _name: str = comp_name,
+                _cid: str = comp["id"],
+            ) -> None:
+                if isinstance(detail, dict):
+                    merged = {
+                        **detail,
+                        "step": _i,
+                        "total": _n,
+                        "name": detail.get("name") or _name,
+                        "component": detail.get("component") or _cid,
+                    }
+                else:
+                    merged = {
+                        "step": _i,
+                        "total": _n,
+                        "name": _name,
+                        "component": _cid,
+                        "raw": detail,
+                    }
+                op_cb(stage, merged)
+
+            op_cb(
+                "component_unit",
+                {
+                    "component": comp["id"],
+                    "name": comp_name,
+                    "step": index,
+                    "total": total,
+                    "phase": "start",
+                },
+            )
             staged_bin = os.path.join(staging, comp["binary_name"])
-            build_component(p, comp, pin, staged_bin, op_cb)
-            staged[comp["id"]] = staged_bin
-        backup_dir = os.path.join(p["backup_root"], now_iso().replace(":", ""))
-        op_cb("backup", {"path": backup_dir})
-        backup_installed(dests, backup_dir)
-        op_cb("install", {"count": len(dests)})
-        for comp in pin["components"]:
-            dest = dest_abs(p, comp)
+            build_component(p, comp, pin, staged_bin, unit_op_cb)
+            op_cb(
+                "install_component",
+                {
+                    "component": comp["id"],
+                    "name": comp.get("name", comp["id"]),
+                    "dest": dest,
+                    "step": index,
+                    "total": total,
+                },
+            )
             if comp["id"] == "serial_discovery":
                 maybe_backup_serial_discovery(dest)
-            install_component_binary(staged[comp["id"]], dest)
+            install_component_binary(staged_bin, dest)
+            op_cb(
+                "component_unit",
+                {
+                    "component": comp["id"],
+                    "name": comp.get("name", comp["id"]),
+                    "step": index,
+                    "total": total,
+                    "phase": "done",
+                },
+            )
         ok_yaml, yaml_detail = ensure_arduino_yaml(p, pin, op_cb)
         if not ok_yaml:
             restore_backup(dests, backup_dir)

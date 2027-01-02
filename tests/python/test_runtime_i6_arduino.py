@@ -132,6 +132,51 @@ class I6ArduinoTests(unittest.TestCase):
                         )
         self.assertIn("dirty_tree", str(ctx.exception))
 
+    def test_arduino_termux_package_order(self):
+        ri6 = load_i6()
+        with mock.patch.dict(os.environ, self.environ, clear=False):
+            with mock.patch.object(ri6.shutil, "which", return_value=None):
+                with mock.patch.object(ri6, "_libusb_pkg_config_ok", return_value=False):
+                    pkgs = ri6.arduino_termux_packages_to_install()
+        self.assertEqual(
+            pkgs,
+            [
+                "git",
+                "make",
+                "clang",
+                "curl",
+                "patch",
+                "pkg-config",
+                "libusb",
+                "golang",
+                "autoconf",
+                "automake",
+            ],
+        )
+
+    def test_ensure_arduino_termux_packages_invokes_pkg(self):
+        ri6 = load_i6()
+        stages = []
+
+        def cb(stage, detail):
+            stages.append((stage, detail))
+
+        with mock.patch.dict(os.environ, self.environ, clear=False):
+            with mock.patch.object(
+                ri6, "arduino_termux_packages_to_install", return_value=["golang"]
+            ):
+                with mock.patch.object(ri6.shutil, "which", return_value="/usr/bin/pkg"):
+                    with mock.patch.object(ri6.subprocess, "run") as run:
+                        run.return_value = mock.Mock(returncode=0, stdout="", stderr="")
+                        with mock.patch.object(
+                            ri6, "build_tools_missing", return_value=[]
+                        ):
+                            ok, err = ri6.ensure_arduino_termux_packages(cb)
+        self.assertTrue(ok)
+        self.assertEqual(err, {})
+        run.assert_called_once()
+        self.assertIn("pkg_install", [s[0] for s in stages])
+
     def test_usb_manifest_independence(self):
         ri6 = load_i6()
         usb_manifest = os.path.join(self.home, ".config/android_usb_serial/runtime-manifest.json")

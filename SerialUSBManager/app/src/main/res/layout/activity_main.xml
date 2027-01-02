@@ -191,6 +191,16 @@
             android:textAppearance="?attr/textAppearanceBodyMedium"
             tools:text="Arduino: not installed" />
 
+        <TextView
+            android:id="@+id/text_arduino_progress"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:textAppearance="?attr/textAppearanceBodySmall"
+            android:visibility="gone"
+            tools:text="[1/6] Downloading arduino-cli (git clone @ 969ba18d7fe0)…"
+            tools:visibility="visible" />
+
         <HorizontalScrollView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -207,15 +217,9 @@
                     style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="@string/action_arduino_info" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/button_arduino_verify"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:text="@string/action_arduino_verify" />
+                    android:text="@string/action_arduino_info"
+                    android:visibility="gone"
+                    tools:visibility="visible" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/button_arduino_install"
@@ -231,7 +235,9 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
-                    android:text="@string/action_arduino_repair" />
+                    android:text="@string/action_update_repair"
+                    android:visibility="gone"
+                    tools:visibility="visible" />
             </LinearLayout>
         </HorizontalScrollView>
     </LinearLayout>

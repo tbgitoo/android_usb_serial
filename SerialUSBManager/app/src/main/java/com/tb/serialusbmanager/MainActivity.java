@@ -34,6 +34,7 @@ import com.tb.serialusbmanager.ui.ManagerStatusIndex;
 import com.tb.serialusbmanager.ui.AutomatedBackendSetupDialogs;
 import com.tb.serialusbmanager.ui.RuntimeControlPolicy;
 import com.tb.serialusbmanager.ui.ConnectSerialPolicy;
+import com.tb.serialusbmanager.ui.ArduinoControlPolicy;
 import com.tb.serialusbmanager.ui.ArduinoUiCoordinator;
 import com.tb.serialusbmanager.ui.RuntimeUiCoordinator;
 import com.tb.serialusbmanager.ui.SerialStatusFormatter;
@@ -72,8 +73,8 @@ public class MainActivity extends AppCompatActivity
     private MaterialButton buttonStopManager;
 
     private TextView arduinoStatusView;
+    private TextView arduinoProgressView;
     private MaterialButton buttonArduinoInfo;
-    private MaterialButton buttonArduinoVerify;
     private MaterialButton buttonArduinoInstall;
     private MaterialButton buttonArduinoRepair;
     private @Nullable ArduinoUiCoordinator arduinoCoordinator;
@@ -151,8 +152,8 @@ public class MainActivity extends AppCompatActivity
         runtimeCoordinator.setArduinoDelegate(arduinoCoordinator);
 
         arduinoStatusView = findViewById(R.id.text_arduino_status);
+        arduinoProgressView = findViewById(R.id.text_arduino_progress);
         buttonArduinoInfo = findViewById(R.id.button_arduino_info);
-        buttonArduinoVerify = findViewById(R.id.button_arduino_verify);
         buttonArduinoInstall = findViewById(R.id.button_arduino_install);
         buttonArduinoRepair = findViewById(R.id.button_arduino_repair);
 
@@ -170,7 +171,6 @@ public class MainActivity extends AppCompatActivity
         buttonStopManager.setOnClickListener(v -> runtimeCoordinator.requestStopManager());
 
         buttonArduinoInfo.setOnClickListener(v -> arduinoCoordinator.requestProbe());
-        buttonArduinoVerify.setOnClickListener(v -> arduinoCoordinator.requestVerify());
         buttonArduinoInstall.setOnClickListener(v -> confirmArduinoInstall());
         buttonArduinoRepair.setOnClickListener(v -> confirmArduinoRepair());
 
@@ -224,12 +224,39 @@ public class MainActivity extends AppCompatActivity
 
     private void bindArduinoPanel(ArduinoUiCoordinator.ArduinoUiState state) {
         arduinoStatusView.setText(state.summary);
+        if (state.progressLine != null && !state.progressLine.isEmpty()) {
+            arduinoProgressView.setText(state.progressLine);
+            arduinoProgressView.setVisibility(View.VISIBLE);
+        } else {
+            arduinoProgressView.setVisibility(View.GONE);
+        }
         boolean busy = state.longOpInFlight;
         boolean canCtl = state.transportReady && !busy;
+        boolean showInstall =
+                ArduinoControlPolicy.showInstall(
+                        state.transportReady,
+                        state.probeAnswered,
+                        state.healthy,
+                        state.arduinoCliPresent,
+                        state.partialInstall);
+        boolean showInfo =
+                ArduinoControlPolicy.showInfo(
+                        state.transportReady, state.probeAnswered, state.arduinoCliPresent);
+        boolean showRepair =
+                ArduinoControlPolicy.showUpdateOrRepair(
+                        state.transportReady,
+                        state.probeAnswered,
+                        state.arduinoCliPresent,
+                        state.partialInstall,
+                        state.healthy);
+        buttonArduinoInstall.setVisibility(showInstall ? View.VISIBLE : View.GONE);
+        buttonArduinoInfo.setVisibility(showInfo ? View.VISIBLE : View.GONE);
+        buttonArduinoRepair.setVisibility(showRepair ? View.VISIBLE : View.GONE);
+        buttonArduinoRepair.setText(R.string.action_update_repair);
         buttonArduinoInfo.setEnabled(canCtl);
-        buttonArduinoVerify.setEnabled(canCtl);
         buttonArduinoInstall.setEnabled(canCtl && !state.healthy);
-        buttonArduinoRepair.setEnabled(canCtl && state.probeAnswered && (state.partialInstall || state.healthy));
+        buttonArduinoRepair.setEnabled(
+                canCtl && state.probeAnswered && (state.partialInstall || state.healthy));
     }
 
     private void confirmArduinoInstall() {
