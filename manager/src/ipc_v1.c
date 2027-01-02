@@ -434,7 +434,11 @@ int ipc_dispatch_client_request(const ipc_request_t *req, char *out_buf, size_t 
             target = req->usb_path;
         }
         if (req->provision) {
-            stage1_refresh_kick();
+            if (batch != NULL && batch[0] != '\0') {
+                stage1_refresh_kick_with_batch(batch);
+            } else {
+                stage1_refresh_kick();
+            }
             provision_request_batch_target(batch, target);
             provision_tick();
         }

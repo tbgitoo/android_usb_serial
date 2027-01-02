@@ -2,6 +2,7 @@
 
 #include "cdc_acm_classifier.h"
 #include "device_state.h"
+#include "provision.h"
 #include "usb_enumeration.h"
 
 #include <errno.h>
@@ -25,7 +26,14 @@ static char g_accum[USB_ENUM_MAX_JSON + 4];
 static size_t g_accum_len;
 static int g_refresh_interval_sec = STAGE1_REFRESH_INTERVAL_SEC_DEFAULT;
 static time_t g_last_drain_done;
+
+#define STAGE1_BATCH_MAX 96
+
+static char g_pending_batch[STAGE1_BATCH_MAX];
+static time_t g_pending_batch_at;
+
 #define STAGE1_DRAIN_MIN_INTERVAL_SEC 2
+
 
 static void read_refresh_interval_env(void) {
     const char *e = getenv("ANDROID_USB_SERIAL_STAGE1_REFRESH_INTERVAL_SEC");
@@ -66,6 +74,8 @@ void stage1_refresh_init(const char *state_dir) {
     g_read_fd = -1;
     g_accum_len = 0;
     g_last_refresh_start = 0;
+    g_pending_batch[0] = '\0';
+    g_pending_batch_at = 0;
 }
 
 void stage1_refresh_set_executable(const char *path) {
@@ -115,7 +125,7 @@ static void finish_child(int status) {
     g_accum_len = 0;
 }
 
-static int start_refresh_process(void) {
+static int start_refresh_process(const char *batch) {
     if (g_child_pid > 0) {
         return 0;
     }
@@ -135,7 +145,15 @@ static int start_refresh_process(void) {
         dup2(pipefd[1], STDOUT_FILENO);
         dup2(STDERR_FILENO, STDERR_FILENO);
         close(pipefd[1]);
-        execl(g_exec_path, g_exec_path, (char *)NULL);
+        
+        
+        if (batch != NULL && batch[0] != '\0') {
+            execl(g_exec_path, g_exec_path,
+                  "--provision-batch", batch, (char *)NULL);
+        } else {
+            execl(g_exec_path, g_exec_path, (char *)NULL);
+        }
+        
         _exit(127);
     }
     close(pipefd[1]);
@@ -197,9 +215,42 @@ void stage1_refresh_kick(void) {
         return;
     }
     if (access(g_exec_path, X_OK) == 0) {
-        start_refresh_process();
+        start_refresh_process(NULL);
     }
 }
+
+void stage1_refresh_kick_with_batch(const char *batch) {
+    if (batch == NULL || batch[0] == '\0') {
+        stage1_refresh_kick();
+        return;
+    }
+
+    if (getenv("ANDROID_USB_SERIAL_DISABLE_REFRESH") != NULL) {
+        return;
+    }
+
+    size_t len = strnlen(batch, sizeof(g_pending_batch));
+    if (len >= sizeof(g_pending_batch)) {
+        device_state_note_refresh_error("provision batch too long");
+        return;
+    }
+
+    if (g_child_pid > 0) {
+        memcpy(g_pending_batch, batch, len + 1);
+        g_pending_batch_at = time(NULL);
+        return;
+    }
+
+    if (access(g_exec_path, X_OK) != 0) {
+        device_state_note_refresh_error("serialusb-list not executable");
+        return;
+    }
+
+    if (start_refresh_process(batch) != 0) {
+        device_state_note_refresh_error("demand refresh launch failed");
+    }
+}
+
 
 void stage1_refresh_tick(void) {
     if (getenv("ANDROID_USB_SERIAL_DISABLE_REFRESH") != NULL) {
@@ -210,6 +261,26 @@ void stage1_refresh_tick(void) {
     if (g_child_pid > 0) {
         return;
     }
+    
+    if (g_pending_batch[0] != '\0') {
+        if (g_pending_batch_at > 0 &&
+            now - g_pending_batch_at < PROVISION_BATCH_ARM_TIMEOUT_SEC) {
+
+            if (access(g_exec_path, X_OK) == 0) {
+                if (start_refresh_process(g_pending_batch) != 0) {
+                    device_state_note_refresh_error("demand refresh launch failed");
+                }
+            } else {
+                device_state_note_refresh_error("serialusb-list not executable");
+            }
+        }
+
+        g_pending_batch[0] = '\0';
+        g_pending_batch_at = 0;
+        return;
+    }
+    
+    
     if (g_last_refresh_start == 0 || (now - g_last_refresh_start) >= g_refresh_interval_sec) {
         if (access(g_exec_path, X_OK) != 0) {
             if (g_last_refresh_start == 0) {
@@ -218,7 +289,7 @@ void stage1_refresh_tick(void) {
             g_last_refresh_start = now;
             return;
         }
-        start_refresh_process();
+        start_refresh_process(NULL);
     }
 }
 
@@ -268,6 +339,8 @@ static void kill_refresh_group(void) {
 }
 
 void stage1_refresh_shutdown(void) {
+    g_pending_batch[0] = '\0';
+    g_pending_batch_at = 0;
     kill_refresh_group();
     if (g_read_fd >= 0) {
         close(g_read_fd);

@@ -23,4 +23,10 @@ public final class UsbMetadataTransportGate {
     public static boolean mayDeliverToTermux() {
         return foregroundActive || nativeInstallSessionActive;
     }
+
+    public static boolean mayDeliverToTermux(String provisionBatch) {
+        return foregroundActive
+                || nativeInstallSessionActive
+                || (provisionBatch != null && !provisionBatch.isEmpty());
+    }
 }

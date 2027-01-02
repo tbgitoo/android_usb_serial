@@ -25,6 +25,9 @@ public final class SerialUsbListRequestReceiver extends BroadcastReceiver {
     public static final String EXTRA_REQUEST_ID =
             "com.tb.serialusbmanager.extra.REQUEST_ID";
 
+    public static final String EXTRA_PROVISION_BATCH =
+        "com.tb.serialusbmanager.extra.PROVISION_BATCH";
+
     private static final ExecutorService WORKER = Executors.newCachedThreadPool();
 
     @Override
@@ -33,6 +36,7 @@ public final class SerialUsbListRequestReceiver extends BroadcastReceiver {
             return;
         }
         String requestId = intent.getStringExtra(EXTRA_REQUEST_ID);
+        String provisionBatch = intent.getStringExtra(EXTRA_PROVISION_BATCH);
         if (!RequestIdValidator.isValidRequestId(requestId)) {
             Log.w(TAG, "ignored broadcast: invalid or missing request_id");
             return;
@@ -41,15 +45,16 @@ public final class SerialUsbListRequestReceiver extends BroadcastReceiver {
         Context appContext = context.getApplicationContext();
         WORKER.execute(() -> {
             try {
-                handleListRequest(appContext, requestId);
+                handleListRequest(appContext, requestId, provisionBatch);
             } finally {
                 pending.finish();
             }
         });
     }
 
-    static void handleListRequest(Context context, String requestId) {
-        if (!UsbMetadataTransportGate.mayDeliverToTermux()) {
+    static void handleListRequest(
+            Context context, String requestId, String provisionBatch) {
+        if (!UsbMetadataTransportGate.mayDeliverToTermux(provisionBatch)) {
             // Manager Stage-1 still polls serialusb-list while the APK is backgrounded; gate is
             // correct — default log level is DEBUG so logcat stays quiet after leaving the app.
             Log.d(TAG, "ignored list request (background): id=" + requestId);

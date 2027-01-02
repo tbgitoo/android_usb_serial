@@ -2,6 +2,16 @@
 # Production A4-T: fetch live usb_enumeration v1 from SerialUSBManager via RUN_COMMAND transport.
 set -euo pipefail
 
+PROVISION_BATCH=""
+
+if [[ $# -ne 0 ]]; then
+    if [[ $# -ne 2 || "$1" != "--provision-batch" || -z "$2" ]]; then
+        echo "serialusb-list: usage: serialusb-list [--provision-batch BATCH]" >&2
+        exit 2
+    fi
+    PROVISION_BATCH="$2"
+fi
+
 readonly TIMEOUT_SEC=10
 readonly RESPONSE_ROOT="${HOME}/.android_usb_serial/responses"
 readonly AM="${PREFIX:-/data/data/com.termux/files/usr}/bin/am"
@@ -103,7 +113,21 @@ RESPONSE_FILE="${RESPONSE_ROOT}/${LOWER_ID}.json"
 rm -f "$RESPONSE_FILE"
 
 START_TS="$(date +%s)"
-if ! "$AM" broadcast -n "$RECEIVER" -a "$ACTION" --es "com.tb.serialusbmanager.extra.REQUEST_ID" "$REQUEST_ID" >/dev/null 2>&1; then
+
+
+BROADCAST_ARGS=(
+    -n "$RECEIVER"
+    -a "$ACTION"
+    --es "com.tb.serialusbmanager.extra.REQUEST_ID" "$REQUEST_ID"
+)
+
+if [[ -n "$PROVISION_BATCH" ]]; then
+    BROADCAST_ARGS+=(
+        --es "com.tb.serialusbmanager.extra.PROVISION_BATCH" "$PROVISION_BATCH"
+    )
+fi
+
+if ! "$AM" broadcast "${BROADCAST_ARGS[@]}" >/dev/null 2>&1; then
     echo "serialusb-list: broadcast failed" >&2
     exit "$EXIT_BROADCAST"
 fi
