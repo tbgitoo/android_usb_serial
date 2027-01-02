@@ -222,15 +222,29 @@ def git_porcelain(repo: str) -> List[str]:
     return [ln for ln in out.stdout.splitlines() if ln.strip()]
 
 
-def git_clean_enough(repo: str, allowed_untracked_prefixes: Optional[List[str]] = None) -> bool:
-    allowed = allowed_untracked_prefixes or []
+def git_clean_enough(
+    repo: str,
+    allowed_untracked_prefixes: Optional[List[str]] = None,
+) -> bool:
+    """Permit known generated files, but reject other checkout changes."""
+    allowed = set(allowed_untracked_prefixes or [])
+
+    if os.path.basename(os.path.normpath(repo)) == "arduino-cli":
+        allowed.update({
+            "inventory.yaml",
+            "library_index.json",
+            "library_index.json.sig",
+            "package_index.json",
+            "package_index.json.sig",
+        })
+
     for ln in git_porcelain(repo):
-        path = ln[3:].strip() if len(ln) > 3 else ln
         if ln.startswith("?? "):
             path = ln[3:].strip()
-        if any(path.startswith(p) or path == p for p in allowed):
-            continue
+            if path in allowed:
+                continue
         return False
+
     return True
 
 

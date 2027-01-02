@@ -442,6 +442,46 @@ class I6ArduinoTests(unittest.TestCase):
         )
         self.assertNotEqual(usb_manifest, arduino_manifest)
 
+    def test_git_clean_enough_allows_untracked_only(self):
+        ri6 = load_i6()
+
+        with mock.patch.object(
+            ri6,
+            "git_porcelain",
+            return_value=[
+                "?? inventory.yaml",
+                "?? library_index.json",
+                "?? package_index.json",
+            ],
+        ):
+            self.assertTrue(
+                ri6.git_clean_enough("/fake/arduino-cli")
+            )
+
+        with mock.patch.object(
+            ri6,
+            "git_porcelain",
+            return_value=[
+                " M internal/cli/configuration/configuration.go",
+                "?? inventory.yaml",
+            ],
+        ):
+            self.assertFalse(
+                ri6.git_clean_enough("/fake/arduino-cli")
+            )
+
+        with mock.patch.object(
+            ri6,
+            "git_porcelain",
+            return_value=[
+                " D internal/cli/configuration/configuration.go",
+            ],
+        ):
+            self.assertFalse(
+                ri6.git_clean_enough("/fake/arduino-cli")
+            )
+
+
 
 if __name__ == "__main__":
     unittest.main()
