@@ -6,6 +6,7 @@ import androidx.annotation.Nullable;
 
 import com.tb.serialusbmanager.R;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** Maps {@code arduino-runtimectl-op.json} progress to tablet-readable lines. */
@@ -26,9 +27,40 @@ public final class ArduinoInstallProgressFormatter {
         }
         String state = opRec.optString("state", "");
         if ("running".equals(state) || "pending".equals(state)) {
+            line = ArduinoInstallTimeHints.appendExpectedDuration(context, stage, detail, line);
             return line;
         }
         return line + " (" + state + ")";
+    }
+
+    public static String formatFailure(Context context, JSONObject opRec) {
+        JSONObject err = opRec.optJSONObject("error");
+        if (err != null) {
+            String code = err.optString("code", "");
+            if (!code.isEmpty()) {
+                return context.getString(R.string.arduino_install_failed_with_code, code);
+            }
+        }
+        return context.getString(
+                R.string.arduino_progress_fallback,
+                opRec.optString("op", "arduino_install"),
+                opRec.optString("state", "failed"));
+    }
+
+    public static String formatFailureDetail(JSONObject opRec) {
+        JSONObject err = opRec.optJSONObject("error");
+        if (err == null) {
+            return "";
+        }
+        JSONObject verify = err.optJSONObject("verify");
+        if (verify != null) {
+            JSONArray errors = verify.optJSONArray("errors");
+            if (errors != null && errors.length() > 0) {
+                return errors.toString();
+            }
+        }
+        String msg = err.optString("message", "");
+        return msg.isEmpty() ? "" : msg;
     }
 
     private static String fallback(Context context, JSONObject opRec) {
@@ -146,6 +178,8 @@ public final class ArduinoInstallProgressFormatter {
             case "arduino_config_create":
             case "arduino_config_repair":
                 return context.getString(R.string.arduino_progress_config);
+            case "arduino_config_done":
+                return context.getString(R.string.arduino_progress_config_done);
             default:
                 if (!stage.isEmpty()) {
                     return stepPrefix + stage;

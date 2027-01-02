@@ -509,6 +509,7 @@ def repair_yaml_data_only(path: str, home_abs: str, op_cb: OpCb) -> Tuple[bool, 
         with open(path, "w", encoding="utf-8") as f:
             f.write(baseline_yaml_text(home_abs))
         os.chmod(path, 0o644)
+        op_cb("arduino_config_done", {"path": path})
         return True, None
     with open(path, encoding="utf-8") as f:
         lines = f.readlines()
@@ -600,7 +601,7 @@ def verification_errors(
         src = source_status(p, comp)
         if src["present"] and src.get("head") and not src.get("pin_match"):
             errors.append(f"wrong_source_revision:{comp['id']}")
-        if src["present"] and src.get("clean") is False:
+        if src["present"] and src.get("clean") is False and not src.get("pin_match"):
             errors.append(f"dirty_source:{comp['id']}")
     needs, reason = yaml_needs_repair(p["arduino_config"], home_abs)
     if needs:
@@ -672,9 +673,9 @@ def probe_result(p: Dict[str, str]) -> dict:
     }
 
 
-def verify_result(p: Dict[str, str]) -> Tuple[bool, dict]:
+def verify_result(p: Dict[str, str], *, strict_manifest: bool = True) -> Tuple[bool, dict]:
     pin = load_pin()
-    errors = verification_errors(p, pin, strict_manifest=True)
+    errors = verification_errors(p, pin, strict_manifest=strict_manifest)
     body = {"probe": probe_result(p), "errors": errors, "healthy": len(errors) == 0}
     return len(errors) == 0, body
 
@@ -842,7 +843,7 @@ def install_or_repair(
         if not ok_yaml:
             restore_backup(dests, backup_dir)
             return False, {"code": "arduino_config_failed", **(yaml_detail or {})}
-        ok2, ver2 = verify_result(p)
+        ok2, ver2 = verify_result(p, strict_manifest=False)
         if not ok2:
             restore_backup(dests, backup_dir)
             return False, {"code": "post_install_verify_failed", "verify": ver2}

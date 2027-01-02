@@ -177,6 +177,19 @@ class I6ArduinoTests(unittest.TestCase):
         run.assert_called_once()
         self.assertIn("pkg_install", [s[0] for s in stages])
 
+    def test_post_install_verify_allows_missing_manifest(self):
+        ri6 = load_i6()
+        lib = os.path.join(self.home, ".local/lib/serialusb")
+        os.makedirs(lib, exist_ok=True)
+        shutil.copy(SCRIPTS / "arduino_component_pin.json", os.path.join(lib, "arduino_component_pin.json"))
+        with mock.patch.dict(os.environ, self.environ, clear=False):
+            p = ri6.paths()
+            pin = ri6.load_pin()
+            strict = ri6.verification_errors(p, pin, strict_manifest=True)
+            loose = ri6.verification_errors(p, pin, strict_manifest=False)
+        self.assertIn("missing_manifest", strict)
+        self.assertNotIn("missing_manifest", loose)
+
     def test_usb_manifest_independence(self):
         ri6 = load_i6()
         usb_manifest = os.path.join(self.home, ".config/android_usb_serial/runtime-manifest.json")

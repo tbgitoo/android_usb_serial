@@ -592,9 +592,11 @@ if op in ("arduino_install", "arduino_repair"):
     def arduino_op_cb(stage, detail):
         doc = read_arduino_op() or {}
         prog = doc.get("progress") or []
-        prog.append({"stage": stage, "detail": detail, "at": now_iso()})
+        at = now_iso()
+        prog.append({"stage": stage, "detail": detail, "at": at})
         doc["progress"] = prog
-        doc["updated_at"] = now_iso()
+        doc["current"] = {"stage": stage, "detail": detail, "at": at}
+        doc["updated_at"] = at
         write_arduino_op(doc)
 
     ok, result = ri6.install_or_repair(ap, repair=(op == "arduino_repair"), op_cb=arduino_op_cb)

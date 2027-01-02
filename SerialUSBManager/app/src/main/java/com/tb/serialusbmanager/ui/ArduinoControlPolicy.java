@@ -10,38 +10,61 @@ public final class ArduinoControlPolicy {
             boolean probeAnswered,
             boolean healthy,
             boolean arduinoCliPresent,
-            boolean partialInstall) {
-        if (!transportReady) {
+            boolean partialInstall,
+            boolean lastInstallFailed) {
+        if (!transportReady || lastInstallFailed) {
+            return false;
+        }
+        if (healthy) {
+            return false;
+        }
+        if (arduinoCliPresent || partialInstall) {
             return false;
         }
         if (!probeAnswered) {
             return true;
         }
-        if (healthy) {
-            return false;
-        }
-        if (arduinoCliPresent && partialInstall) {
-            return false;
-        }
         return true;
     }
 
-    /** Probe/details only after {@code arduino-cli} exists on disk. */
+    /** Component breakdown when any tooling exists, install failed, or verify is partial. */
     public static boolean showInfo(
-            boolean transportReady, boolean probeAnswered, boolean arduinoCliPresent) {
-        return transportReady && probeAnswered && arduinoCliPresent;
+            boolean transportReady,
+            boolean probeAnswered,
+            boolean arduinoCliPresent,
+            boolean partialInstall,
+            boolean lastInstallFailed,
+            boolean anyComponentPresent) {
+        if (!transportReady) {
+            return false;
+        }
+        if (lastInstallFailed || partialInstall || anyComponentPresent) {
+            return true;
+        }
+        return probeAnswered && arduinoCliPresent;
     }
 
-    /** {@code repair} only when CLI was installed at least once (partial or healthy tree). */
+    /** After a failed install, or when CLI exists but verify is not healthy. */
     public static boolean showUpdateOrRepair(
             boolean transportReady,
             boolean probeAnswered,
             boolean arduinoCliPresent,
             boolean partialInstall,
-            boolean healthy) {
-        if (!transportReady || !probeAnswered || !arduinoCliPresent) {
+            boolean healthy,
+            boolean lastInstallFailed,
+            boolean longOpInFlight) {
+        if (!transportReady || longOpInFlight) {
             return false;
         }
-        return partialInstall || healthy;
+        if (lastInstallFailed) {
+            return true;
+        }
+        if (!probeAnswered) {
+            return false;
+        }
+        if (healthy) {
+            return true;
+        }
+        return partialInstall || arduinoCliPresent;
     }
 }

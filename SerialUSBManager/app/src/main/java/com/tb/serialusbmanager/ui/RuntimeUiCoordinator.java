@@ -1766,7 +1766,8 @@ public final class RuntimeUiCoordinator
                 JSONObject result = new JSONObject(snapshot.resultJson);
                 boolean installLongOpResult =
                         longOpInFlight
-                                && RuntimeConstants.KIND_RUNTIME_RESULT.equals(pendingRequestKind);
+                                && RuntimeConstants.KIND_RUNTIME_RESULT.equals(pendingRequestKind)
+                                && !isArduinoRuntimePayload(result);
                 if (result.has("probe")) {
                     JSONObject probe = result.optJSONObject("probe");
                     probeModel = RuntimeProbeModel.parse(probe);
@@ -1867,7 +1868,7 @@ public final class RuntimeUiCoordinator
                     && snapshot.resultJson != null) {
                 JSONObject wrapper = new JSONObject(snapshot.resultJson);
                 JSONObject opRec = wrapper.optJSONObject("op_record");
-                if (opRec != null) {
+                if (opRec != null && !isArduinoCtlOpRecord(wrapper, opRec)) {
                     String op = opRec.optString("op", "");
                     String st = opRec.optString("state", "");
                     boolean terminalSuccess = "succeeded".equals(st);
@@ -2087,6 +2088,29 @@ public final class RuntimeUiCoordinator
             return appContext.getString(R.string.backend_setup_build_deps_missing, missing);
         }
         return appContext.getString(R.string.backend_setup_build_deps_install_failed);
+    }
+
+    private static boolean isArduinoCtlOpRecord(JSONObject wrapper, JSONObject opRec) {
+        if ("arduino".equals(wrapper.optString("domain"))) {
+            return true;
+        }
+        String op = opRec.optString("op", "");
+        return op.startsWith("arduino_");
+    }
+
+    private static boolean isArduinoRuntimePayload(JSONObject result) {
+        if (result.has("arduino_ctl_version")) {
+            return true;
+        }
+        JSONObject verify = result.optJSONObject("verify");
+        if (verify != null) {
+            JSONObject probe = verify.optJSONObject("probe");
+            if (probe != null && probe.has("arduino_ctl_version")) {
+                return true;
+            }
+        }
+        String code = result.optString("code", "");
+        return code.startsWith("arduino_") || "post_install_verify_failed".equals(code);
     }
 
     private static String formatOpRecord(JSONObject opRec) {

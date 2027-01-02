@@ -33,6 +33,9 @@ public final class ArduinoUiCoordinator {
         public final String detail;
         /** Live install/repair line from {@code arduino-runtimectl-op.json}. */
         public final String progressLine;
+        /** Failed {@code arduino_install}/{@code arduino_repair} — offer Update/Repair until probe healthy. */
+        public final boolean lastInstallFailed;
+        public final boolean anyComponentPresent;
 
         ArduinoUiState(
                 boolean transportReady,
@@ -43,7 +46,9 @@ public final class ArduinoUiCoordinator {
                 boolean longOpInFlight,
                 String summary,
                 String detail,
-                String progressLine) {
+                String progressLine,
+                boolean lastInstallFailed,
+                boolean anyComponentPresent) {
             this.transportReady = transportReady;
             this.probeAnswered = probeAnswered;
             this.healthy = healthy;
@@ -53,11 +58,15 @@ public final class ArduinoUiCoordinator {
             this.summary = summary;
             this.detail = detail;
             this.progressLine = progressLine;
+            this.lastInstallFailed = lastInstallFailed;
+            this.anyComponentPresent = anyComponentPresent;
         }
     }
 
     public interface Host {
         void onArduinoUiUpdate(ArduinoUiState state);
+
+        void showArduinoInfoDialog(CharSequence body);
     }
 
     private static final long ARDUINO_OP_POLL_MS = 2500L;
@@ -75,6 +84,10 @@ public final class ArduinoUiCoordinator {
     private @Nullable String pendingRequestId;
     private String detail = "";
     private String progressLine = "";
+    private boolean lastInstallFailed;
+    private boolean anyComponentPresent;
+    private boolean pendingInfoDialog;
+    private String lastProbeJson = "";
 
     private final Runnable arduinoOpPoll =
             new Runnable() {
@@ -109,8 +122,7 @@ public final class ArduinoUiCoordinator {
                 if ("arduino".equals(wrapper.optString("domain"))) {
                     org.json.JSONObject opRec = wrapper.optJSONObject("op_record");
                     if (opRec != null) {
-                        progressLine = ArduinoInstallProgressFormatter.format(appContext, opRec);
-                        publish();
+                        applyArduinoOpRecord(opRec);
                     }
                 }
             } catch (Exception ignored) {
@@ -134,8 +146,10 @@ public final class ArduinoUiCoordinator {
             pendingOp = null;
             stopArduinoOpPolling();
             if (!snapshot.ok) {
+                lastInstallFailed = true;
                 progressLine = appContext.getString(R.string.arduino_install_failed_short);
             } else {
+                lastInstallFailed = false;
                 progressLine = "";
             }
         }
@@ -149,12 +163,20 @@ public final class ArduinoUiCoordinator {
                 if (probe != null && probe.has("arduino_ctl_version")) {
                     healthy = probe.optBoolean("healthy", false);
                     partialInstall = probe.optBoolean("partial_installation", false);
+                    if (healthy) {
+                        lastInstallFailed = false;
+                    }
                     arduinoCliPresent = readArduinoCliPresent(probe);
+                    anyComponentPresent = ArduinoInfoFormatter.anyComponentPresent(probe);
+                    lastProbeJson = probe.toString();
                     detail =
                             probe.optJSONArray("errors") != null
                                     ? probe.optJSONArray("errors").toString()
                                     : "";
                     probeAnswered = true;
+                    if (pendingInfoDialog) {
+                        deliverArduinoInfoDialog(probe);
+                    }
                 } else if (result.has("healthy") || result.has("installed")) {
                     healthy = result.optBoolean("healthy", snapshot.ok);
                     probeAnswered = true;
@@ -168,6 +190,57 @@ public final class ArduinoUiCoordinator {
         publish();
         if (wasLong) {
             requestProbe();
+        }
+    }
+
+    private void applyArduinoOpRecord(org.json.JSONObject opRec) {
+        String st = opRec.optString("state", "");
+        if ("running".equals(st) || "pending".equals(st)) {
+            progressLine = ArduinoInstallProgressFormatter.format(appContext, opRec);
+            publish();
+            return;
+        }
+        if ("failed".equals(st) || "succeeded".equals(st)) {
+            longOpInFlight = false;
+            pendingOp = null;
+            pendingRequestId = null;
+            stopArduinoOpPolling();
+            probeAnswered = true;
+            if ("failed".equals(st)) {
+                lastInstallFailed = true;
+                healthy = false;
+                partialInstall = true;
+                progressLine = ArduinoInstallProgressFormatter.formatFailure(appContext, opRec);
+                detail = ArduinoInstallProgressFormatter.formatFailureDetail(opRec);
+                org.json.JSONObject err = opRec.optJSONObject("error");
+                if (err != null) {
+                    org.json.JSONObject verify = err.optJSONObject("verify");
+                    if (verify != null) {
+                        org.json.JSONObject probe = verify.optJSONObject("probe");
+                        if (probe != null) {
+                            arduinoCliPresent = readArduinoCliPresent(probe);
+                            partialInstall = probe.optBoolean("partial_installation", true);
+                            anyComponentPresent = ArduinoInfoFormatter.anyComponentPresent(probe);
+                            lastProbeJson = probe.toString();
+                        }
+                    }
+                }
+                if (pendingInfoDialog && lastProbeJson != null && !lastProbeJson.isEmpty()) {
+                    try {
+                        deliverArduinoInfoDialog(new JSONObject(lastProbeJson));
+                    } catch (Exception ignored) {
+                        pendingInfoDialog = false;
+                    }
+                }
+            } else {
+                lastInstallFailed = false;
+                progressLine = "";
+                requestProbe();
+            }
+            publish();
+            if ("failed".equals(st)) {
+                requestProbe();
+            }
         }
     }
 
@@ -195,6 +268,29 @@ public final class ArduinoUiCoordinator {
 
     public void requestProbe() {
         dispatchShort("arduino_probe");
+    }
+
+    public void requestInfo() {
+        if (!ctlReady()) {
+            host.showArduinoInfoDialog(appContext.getString(R.string.arduino_transport_unavailable));
+            return;
+        }
+        if (probeAnswered && !lastProbeJson.isEmpty()) {
+            try {
+                deliverArduinoInfoDialog(new JSONObject(lastProbeJson));
+                return;
+            } catch (Exception ignored) {
+                // refresh below
+            }
+        }
+        pendingInfoDialog = true;
+        requestProbe();
+    }
+
+    private void deliverArduinoInfoDialog(JSONObject probe) {
+        pendingInfoDialog = false;
+        String body = ArduinoInfoFormatter.format(appContext, probe);
+        mainHandler.post(() -> host.showArduinoInfoDialog(body));
     }
 
     public boolean requestInstall() {
@@ -266,6 +362,8 @@ public final class ArduinoUiCoordinator {
             summary = appContext.getString(R.string.arduino_transport_unavailable);
         } else if (longOpInFlight) {
             summary = appContext.getString(R.string.arduino_install_in_progress);
+        } else if (lastInstallFailed) {
+            summary = appContext.getString(R.string.arduino_status_incomplete);
         } else if (!probeAnswered) {
             summary = appContext.getString(R.string.arduino_status_unknown);
         } else if (healthy) {
@@ -285,6 +383,8 @@ public final class ArduinoUiCoordinator {
                         longOpInFlight,
                         summary,
                         detail,
-                        progressLine));
+                        progressLine,
+                        lastInstallFailed,
+                        anyComponentPresent));
     }
 }

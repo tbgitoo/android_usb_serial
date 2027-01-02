@@ -170,7 +170,7 @@ public class MainActivity extends AppCompatActivity
         buttonStartManager.setOnClickListener(v -> runtimeCoordinator.requestStartManager());
         buttonStopManager.setOnClickListener(v -> runtimeCoordinator.requestStopManager());
 
-        buttonArduinoInfo.setOnClickListener(v -> arduinoCoordinator.requestProbe());
+        buttonArduinoInfo.setOnClickListener(v -> arduinoCoordinator.requestInfo());
         buttonArduinoInstall.setOnClickListener(v -> confirmArduinoInstall());
         buttonArduinoRepair.setOnClickListener(v -> confirmArduinoRepair());
 
@@ -238,25 +238,32 @@ public class MainActivity extends AppCompatActivity
                         state.probeAnswered,
                         state.healthy,
                         state.arduinoCliPresent,
-                        state.partialInstall);
+                        state.partialInstall,
+                        state.lastInstallFailed);
         boolean showInfo =
                 ArduinoControlPolicy.showInfo(
-                        state.transportReady, state.probeAnswered, state.arduinoCliPresent);
+                        state.transportReady,
+                        state.probeAnswered,
+                        state.arduinoCliPresent,
+                        state.partialInstall,
+                        state.lastInstallFailed,
+                        state.anyComponentPresent);
         boolean showRepair =
                 ArduinoControlPolicy.showUpdateOrRepair(
                         state.transportReady,
                         state.probeAnswered,
                         state.arduinoCliPresent,
                         state.partialInstall,
-                        state.healthy);
+                        state.healthy,
+                        state.lastInstallFailed,
+                        state.longOpInFlight);
         buttonArduinoInstall.setVisibility(showInstall ? View.VISIBLE : View.GONE);
         buttonArduinoInfo.setVisibility(showInfo ? View.VISIBLE : View.GONE);
         buttonArduinoRepair.setVisibility(showRepair ? View.VISIBLE : View.GONE);
         buttonArduinoRepair.setText(R.string.action_update_repair);
         buttonArduinoInfo.setEnabled(canCtl);
         buttonArduinoInstall.setEnabled(canCtl && !state.healthy);
-        buttonArduinoRepair.setEnabled(
-                canCtl && state.probeAnswered && (state.partialInstall || state.healthy));
+        buttonArduinoRepair.setEnabled(canCtl && showRepair);
     }
 
     private void confirmArduinoInstall() {
@@ -306,6 +313,22 @@ public class MainActivity extends AppCompatActivity
         } else {
             arduinoSyncedAfterRuntimeValid = false;
         }
+    }
+
+    @Override
+    public void showArduinoInfoDialog(CharSequence body) {
+        ScrollView scroll = new ScrollView(this);
+        TextView text = new TextView(this);
+        int pad = (int) (16 * getResources().getDisplayMetrics().density);
+        text.setPadding(pad, pad, pad, pad);
+        text.setText(body);
+        text.setTextIsSelectable(true);
+        scroll.addView(text);
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.arduino_info_title)
+                .setView(scroll)
+                .setPositiveButton(android.R.string.ok, null)
+                .show();
     }
 
     @Override
