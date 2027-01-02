@@ -209,8 +209,7 @@ public class MainActivity extends AppCompatActivity
         super.onDestroy();
     }
 
-    @Override
-    @Override
+
     public void onArduinoUiUpdate(ArduinoUiCoordinator.ArduinoUiState state) {
         arduinoUiState = state;
         bindArduinoPanel(state);

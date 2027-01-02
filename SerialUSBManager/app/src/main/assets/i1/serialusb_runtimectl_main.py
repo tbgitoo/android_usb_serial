@@ -16,6 +16,7 @@ ctl_version = os.environ.get("RUNTIMECTL_VERSION", "i3-0.1.0")
 script_dir = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, script_dir)
 import runtime_i3_provision as ri3  # noqa: E402
+import runtime_i6_arduino_provision as ri6  # noqa: E402
 protocol_version = "1"
 home = os.environ.get("HOME", "/data/data/com.termux/files/home")
 state_dir = os.path.join(home, ".android_usb_serial/state")
@@ -32,6 +33,8 @@ UUID_RE = re.compile(
 )
 USB_PATH_RE = re.compile(r"^/dev/bus/usb/[\d/]+$")
 LONG_OPS = frozenset({"install", "repair", "i2_simulate_long"})
+ARDUINO_LONG_OPS = ri6.ARDUINO_LONG_OPS
+arduino_op_file = os.path.join(state_dir, "arduino-runtimectl-op.json")
 UNRESOLVED = frozenset({"pending", "running", "interrupted_or_unknown"})
 MAX_RESULT_CHARS = 240 * 1024
 
@@ -108,6 +111,45 @@ def reject_duplicate(op_name):
             "operation_id": cur.get("operation_id"),
         }
     return None
+
+
+def read_arduino_op():
+    return ri6.read_op_record(arduino_op_file)
+
+
+def write_arduino_op(doc):
+    ri6.write_op_record(arduino_op_file, doc)
+
+
+def reject_duplicate_arduino(op_name):
+    return ri6.duplicate_long_op(arduino_op_file, op_name)
+
+
+def finish_arduino_short(op_name, ok, operation_id, result=None, error=None):
+    doc = read_arduino_op() or {}
+    doc.update(
+        {
+            "request_id": request_id,
+            "op": op_name,
+            "updated_at": now_iso(),
+            "finished_at": now_iso(),
+            "state": "succeeded" if ok else "failed",
+        }
+    )
+    if "operation_id" not in doc:
+        doc["operation_id"] = operation_id
+    if "started_at" not in doc:
+        doc["started_at"] = doc["updated_at"]
+    if ok and result is not None:
+        doc["result"] = result
+    if not ok and error is not None:
+        doc["error"] = error
+    if ok:
+        doc.pop("error", None)
+    else:
+        doc.pop("result", None)
+    write_arduino_op(doc)
+    return doc
 
 
 def notify(kind, ok, result=None, error=None):
@@ -429,6 +471,95 @@ if op == "i2_simulate_complete":
     print(json.dumps({"ok": True, "request_id": request_id, "op": op, "result": body}))
     notify("operation_record", True, body)
     sys.exit(0)
+
+if op == "arduino_probe":
+    body = ri6.probe_result(ri6.paths())
+    body["runtimectl_version"] = ctl_version
+    print(json.dumps({"ok": True, "request_id": request_id, "op": op, "result": body}))
+    notify("runtime_result", True, body)
+    sys.exit(0)
+
+if op == "arduino_verify":
+    ok, body = ri6.verify_result(ri6.paths())
+    body["runtimectl_version"] = ctl_version
+    print(
+        json.dumps(
+            {
+                "ok": ok,
+                "request_id": request_id,
+                "op": op,
+                "result": body,
+                **(
+                    {}
+                    if ok
+                    else {"error": {"code": "arduino_verify_failed", "details": body.get("errors")}}
+                ),
+            }
+        )
+    )
+    if ok:
+        notify("runtime_result", True, body)
+    else:
+        notify(
+            "runtime_result",
+            False,
+            error={
+                "code": "arduino_verify_failed",
+                "message": ",".join(body.get("errors", [])),
+            },
+        )
+    sys.exit(0 if ok else 10)
+
+if op == "arduino_operation_record":
+    doc = read_arduino_op()
+    if not doc:
+        err = {"code": "no_operation_record", "message": "arduino op record missing"}
+        print(json.dumps({"ok": False, "error": err}))
+        notify("operation_record", False, error=err)
+        sys.exit(3)
+    body = {"op_record": doc, "domain": "arduino"}
+    print(json.dumps({"ok": True, "request_id": request_id, "op": op, "result": body}))
+    notify("operation_record", True, body)
+    sys.exit(0)
+
+if op in ("arduino_install", "arduino_repair"):
+    dup = reject_duplicate_arduino(op)
+    if dup:
+        print(json.dumps({"ok": False, "error": dup}))
+        notify("runtime_result", False, error=dup)
+        sys.exit(7)
+    ap = ri6.paths()
+    write_arduino_op(
+        {
+            "operation_id": operation_id,
+            "request_id": request_id,
+            "op": op,
+            "state": "running",
+            "started_at": now_iso(),
+            "updated_at": now_iso(),
+            "progress": [],
+            "domain": "arduino",
+        }
+    )
+
+    def arduino_op_cb(stage, detail):
+        doc = read_arduino_op() or {}
+        prog = doc.get("progress") or []
+        prog.append({"stage": stage, "detail": detail, "at": now_iso()})
+        doc["progress"] = prog
+        doc["updated_at"] = now_iso()
+        write_arduino_op(doc)
+
+    ok, result = ri6.install_or_repair(ap, repair=(op == "arduino_repair"), op_cb=arduino_op_cb)
+    if ok:
+        finish_arduino_short(op, True, operation_id, result=result)
+        print(json.dumps({"ok": True, "request_id": request_id, "op": op, "result": result}))
+        notify("runtime_result", True, result)
+        sys.exit(0)
+    finish_arduino_short(op, False, operation_id, error=result)
+    print(json.dumps({"ok": False, "request_id": request_id, "op": op, "error": result}))
+    notify("runtime_result", False, error=result)
+    sys.exit(11)
 
 if op in ("install", "repair"):
     dup = reject_duplicate(op)

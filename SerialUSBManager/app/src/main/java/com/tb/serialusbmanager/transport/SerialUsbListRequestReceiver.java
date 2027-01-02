@@ -50,7 +50,9 @@ public final class SerialUsbListRequestReceiver extends BroadcastReceiver {
 
     static void handleListRequest(Context context, String requestId) {
         if (!UsbMetadataTransportGate.mayDeliverToTermux()) {
-            Log.i(TAG, "ignored list request (background): id=" + requestId);
+            // Manager Stage-1 still polls serialusb-list while the APK is backgrounded; gate is
+            // correct — default log level is DEBUG so logcat stays quiet after leaving the app.
+            Log.d(TAG, "ignored list request (background): id=" + requestId);
             return;
         }
         String envelope;
