@@ -653,6 +653,7 @@ def probe_result(p: Dict[str, str]) -> dict:
         with open(p["manifest"], encoding="utf-8") as f:
             manifest = json.load(f)
     any_present = any(v["present"] for v in installed.values())
+    manifest_on_disk = manifest is not None
     return {
         "arduino_ctl_version": ARDUINO_CTL_VERSION,
         "pin": {"schema_version": pin.get("schema_version"), "build_config_id": pin.get("build_config_id")},
@@ -666,8 +667,8 @@ def probe_result(p: Dict[str, str]) -> dict:
             "directories_data": read_yaml_data_path(p["arduino_config"]),
             "sha256": sha256_file(p["arduino_config"]),
         },
-        "partial_installation": any_present and len(errors) > 0,
-        "healthy": len(errors) == 0 and any_present,
+        "partial_installation": any_present and (len(errors) > 0 or not manifest_on_disk),
+        "healthy": len(errors) == 0 and any_present and manifest_on_disk,
         "errors": errors,
         "usb_runtime_independent": True,
     }
@@ -748,6 +749,10 @@ def build_manifest_doc(p: Dict[str, str], pin: dict) -> dict:
     }
 
 
+def write_arduino_manifest(p: Dict[str, str], pin: dict) -> None:
+    atomic_write_json(p["manifest"], build_manifest_doc(p, pin), 0o600)
+
+
 def install_or_repair(
     p: Dict[str, str], repair: bool, op_cb: OpCb
 ) -> Tuple[bool, dict]:
@@ -758,13 +763,31 @@ def install_or_repair(
         pin = load_pin()
     except OSError as e:
         return False, {"code": "missing_arduino_pin", "message": str(e)}
-    ok_v, ver_body = verify_result(p)
-    if ok_v and not repair:
-        return True, {
-            "already_satisfied": True,
-            "verify": ver_body,
-            "note": "Arduino toolchain matches pins and manifest",
-        }
+    errors_loose = verification_errors(p, pin, strict_manifest=False)
+    if not errors_loose:
+        manifest_backfilled = False
+        if not os.path.isfile(p["manifest"]):
+            op_cb("manifest_write", {"path": p["manifest"], "phase": "backfill"})
+            write_arduino_manifest(p, pin)
+            manifest_backfilled = True
+        errors_strict = verification_errors(p, pin, strict_manifest=True)
+        if not errors_strict:
+            _, ver_body = verify_result(p, strict_manifest=True)
+            if not repair:
+                return True, {
+                    "already_satisfied": True,
+                    "verify": ver_body,
+                    "manifest_backfilled": manifest_backfilled,
+                    "manifest_path": p["manifest"],
+                    "note": "Arduino toolchain matches pins and manifest",
+                }
+            if manifest_backfilled:
+                return True, {
+                    "repair": True,
+                    "manifest_backfilled": True,
+                    "verify": ver_body,
+                    "manifest_path": p["manifest"],
+                }
     staging = os.path.join(p["staging_root"], uuid.uuid4().hex[:12])
     os.makedirs(staging, mode=0o700, exist_ok=True)
     dests: List[str] = [dest_abs(p, c) for c in pin["components"]]
@@ -847,7 +870,8 @@ def install_or_repair(
         if not ok2:
             restore_backup(dests, backup_dir)
             return False, {"code": "post_install_verify_failed", "verify": ver2}
-        atomic_write_json(p["manifest"], build_manifest_doc(p, pin), 0o600)
+        write_arduino_manifest(p, pin)
+        op_cb("manifest_write", {"path": p["manifest"], "phase": "install"})
         return True, {
             "installed": True,
             "repair": repair,

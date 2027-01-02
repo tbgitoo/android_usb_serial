@@ -190,6 +190,82 @@ class I6ArduinoTests(unittest.TestCase):
         self.assertIn("missing_manifest", strict)
         self.assertNotIn("missing_manifest", loose)
 
+    def test_install_backfills_missing_manifest(self):
+        ri6 = load_i6()
+        lib = os.path.join(self.home, ".local/lib/serialusb")
+        os.makedirs(lib, exist_ok=True)
+        shutil.copy(
+            SCRIPTS / "arduino_component_pin.json",
+            os.path.join(lib, "arduino_component_pin.json"),
+        )
+        with mock.patch.dict(os.environ, self.environ, clear=False):
+            p = ri6.paths()
+            pin = ri6.load_pin()
+            lib_patches = os.path.join(p["serialusb_lib"], "patches")
+            os.makedirs(lib_patches, exist_ok=True)
+            for name in (
+                "serial-discovery-v1.5.2-android.patch",
+                "ctags-5.8-arduino12-android.patch",
+            ):
+                shutil.copy(self.patches / name, os.path.join(lib_patches, name))
+            stages = []
+
+            def cb(stage, detail):
+                stages.append(stage)
+
+            for comp in pin["components"]:
+                dest = ri6.dest_abs(p, comp)
+                os.makedirs(os.path.dirname(dest), mode=0o700, exist_ok=True)
+                with open(dest, "wb") as out:
+                    out.write(b"\x7fELF")
+                os.chmod(dest, 0o755)
+            self.assertTrue(ri6.ensure_arduino_yaml(p, pin, cb)[0])
+            self.assertFalse(os.path.isfile(p["manifest"]))
+            with mock.patch.object(
+                ri6, "ensure_arduino_termux_packages", return_value=(True, {})
+            ):
+                ok, result = ri6.install_or_repair(p, repair=False, op_cb=cb)
+            self.assertTrue(ok, result)
+            self.assertTrue(
+                result.get("manifest_backfilled") or result.get("already_satisfied")
+            )
+            self.assertTrue(os.path.isfile(p["manifest"]))
+            probe = ri6.probe_result(p)
+            self.assertTrue(probe["manifest_present"])
+            self.assertTrue(probe["healthy"])
+
+    def test_probe_healthy_requires_manifest(self):
+        ri6 = load_i6()
+        lib = os.path.join(self.home, ".local/lib/serialusb")
+        os.makedirs(lib, exist_ok=True)
+        shutil.copy(
+            SCRIPTS / "arduino_component_pin.json",
+            os.path.join(lib, "arduino_component_pin.json"),
+        )
+        with mock.patch.dict(os.environ, self.environ, clear=False):
+            p = ri6.paths()
+            pin = ri6.load_pin()
+            lib_patches = os.path.join(p["serialusb_lib"], "patches")
+            os.makedirs(lib_patches, exist_ok=True)
+            for name in (
+                "serial-discovery-v1.5.2-android.patch",
+                "ctags-5.8-arduino12-android.patch",
+            ):
+                shutil.copy(self.patches / name, os.path.join(lib_patches, name))
+            for comp in pin["components"]:
+                dest = ri6.dest_abs(p, comp)
+                os.makedirs(os.path.dirname(dest), mode=0o700, exist_ok=True)
+                with open(dest, "wb") as out:
+                    out.write(b"\x7fELF")
+                os.chmod(dest, 0o755)
+            ri6.ensure_arduino_yaml(p, pin, lambda *_: None)
+            body = ri6.probe_result(p)
+            self.assertFalse(body["healthy"])
+            self.assertTrue(body["partial_installation"])
+            ri6.write_arduino_manifest(p, pin)
+            body2 = ri6.probe_result(p)
+            self.assertTrue(body2["healthy"])
+
     def test_usb_manifest_independence(self):
         ri6 = load_i6()
         usb_manifest = os.path.join(self.home, ".config/android_usb_serial/runtime-manifest.json")
