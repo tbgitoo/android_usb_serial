@@ -16,7 +16,7 @@ ctl_version = os.environ.get("RUNTIMECTL_VERSION", "i3-0.1.0")
 script_dir = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, script_dir)
 import runtime_i3_provision as ri3  # noqa: E402
-import runtime_i6_arduino_provision as ri6  # noqa: E402
+
 protocol_version = "1"
 home = os.environ.get("HOME", "/data/data/com.termux/files/home")
 state_dir = os.path.join(home, ".android_usb_serial/state")
@@ -33,8 +33,25 @@ UUID_RE = re.compile(
 )
 USB_PATH_RE = re.compile(r"^/dev/bus/usb/[\d/]+$")
 LONG_OPS = frozenset({"install", "repair", "i2_simulate_long"})
-ARDUINO_LONG_OPS = ri6.ARDUINO_LONG_OPS
+ARDUINO_LONG_OPS = frozenset({"arduino_install", "arduino_repair"})
 arduino_op_file = os.path.join(state_dir, "arduino-runtimectl-op.json")
+
+
+def load_ri6():
+    try:
+        import runtime_i6_arduino_provision as mod  # noqa: E402
+
+        return mod
+    except ImportError:
+        return None
+
+
+def fail_arduino_module_missing():
+    fail_stderr(
+        "arduino_ctl_module_missing",
+        "runtime_i6_arduino_provision.py missing under ~/.local/lib/serialusb",
+        12,
+    )
 UNRESOLVED = frozenset({"pending", "running", "interrupted_or_unknown"})
 MAX_RESULT_CHARS = 240 * 1024
 
@@ -114,14 +131,23 @@ def reject_duplicate(op_name):
 
 
 def read_arduino_op():
+    ri6 = load_ri6()
+    if ri6 is None:
+        return None
     return ri6.read_op_record(arduino_op_file)
 
 
 def write_arduino_op(doc):
+    ri6 = load_ri6()
+    if ri6 is None:
+        return
     ri6.write_op_record(arduino_op_file, doc)
 
 
 def reject_duplicate_arduino(op_name):
+    ri6 = load_ri6()
+    if ri6 is None:
+        return {"code": "arduino_ctl_module_missing", "message": "I6 python bundle missing"}
     return ri6.duplicate_long_op(arduino_op_file, op_name)
 
 
@@ -473,6 +499,9 @@ if op == "i2_simulate_complete":
     sys.exit(0)
 
 if op == "arduino_probe":
+    ri6 = load_ri6()
+    if ri6 is None:
+        fail_arduino_module_missing()
     body = ri6.probe_result(ri6.paths())
     body["runtimectl_version"] = ctl_version
     print(json.dumps({"ok": True, "request_id": request_id, "op": op, "result": body}))
@@ -480,6 +509,9 @@ if op == "arduino_probe":
     sys.exit(0)
 
 if op == "arduino_verify":
+    ri6 = load_ri6()
+    if ri6 is None:
+        fail_arduino_module_missing()
     ok, body = ri6.verify_result(ri6.paths())
     body["runtimectl_version"] = ctl_version
     print(
@@ -523,6 +555,9 @@ if op == "arduino_operation_record":
     sys.exit(0)
 
 if op in ("arduino_install", "arduino_repair"):
+    ri6 = load_ri6()
+    if ri6 is None:
+        fail_arduino_module_missing()
     dup = reject_duplicate_arduino(op)
     if dup:
         print(json.dumps({"ok": False, "error": dup}))
