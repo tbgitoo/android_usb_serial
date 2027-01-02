@@ -71,6 +71,22 @@
     <string name="arduino_info_yes">yes</string>
     <string name="arduino_info_no">no</string>
 
+    <string name="action_arduino_try_cli">Try arduino-cli</string>
+    <string name="arduino_try_cli_title">Try arduino-cli</string>
+    <string name="arduino_try_cli_intro">Arduino CLI is a command-line tool. You can use it interactively in Termux.</string>
+    <string name="arduino_try_cli_context_exportable_pty">A USB serial connection through SerialUSBManager is ready. You can run board list to try to discover connected Arduino boards. The CLI may still need other setup (platforms, libraries) — an active serial PTY does not mean a board is already recognized.</string>
+    <string name="arduino_try_cli_context_attached_not_serial">A USB device is visible, but no exportable serial connection is ready. Use Connect as Serial Port in SerialUSBManager first. Device-dependent commands (especially board list) may not work until then. The version and help commands still work.</string>
+    <string name="arduino_try_cli_context_no_usb">No USB device is currently attached. Device-dependent commands may not work until a compatible device is connected and provisioned as serial. The version and help commands still work.</string>
+    <string name="arduino_try_cli_context_manager_unreachable">Serial connection status cannot be confirmed because the USB manager is unreachable or status is unknown. Do not assume a board is connected. The version and help commands still work.</string>
+    <string name="arduino_try_cli_cmd1_label">1. Check the installed version:</string>
+    <string name="arduino_try_cli_cmd2_label">2. List connected Arduino boards:</string>
+    <string name="arduino_try_cli_cmd3_label">3. Explore available commands:</string>
+    <string name="arduino_try_cli_copy_commands">Copy commands</string>
+    <string name="arduino_try_cli_open_termux">Open Termux</string>
+    <string name="arduino_try_cli_close">Close</string>
+    <string name="arduino_try_cli_commands_copied">Arduino CLI commands copied to clipboard.</string>
+    <string name="arduino_try_cli_termux_launch_failed">Could not open Termux. Install Termux from F-Droid, then try again.</string>
+
     <string name="runtime_install_valid">Installation: valid</string>
     <string name="runtime_install_missing">Installation: missing or incomplete</string>
     <string name="runtime_install_invalid">Installation: invalid (repair)</string>

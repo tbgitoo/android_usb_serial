@@ -8,8 +8,10 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.hardware.usb.UsbDevice;
 import android.hardware.usb.UsbManager;
+import android.graphics.Typeface;
 import android.os.Bundle;
 import android.view.View;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -35,6 +37,7 @@ import com.tb.serialusbmanager.ui.AutomatedBackendSetupDialogs;
 import com.tb.serialusbmanager.ui.RuntimeControlPolicy;
 import com.tb.serialusbmanager.ui.ConnectSerialPolicy;
 import com.tb.serialusbmanager.ui.ArduinoControlPolicy;
+import com.tb.serialusbmanager.ui.ArduinoTryCliFormatter;
 import com.tb.serialusbmanager.ui.ArduinoUiCoordinator;
 import com.tb.serialusbmanager.ui.RuntimeUiCoordinator;
 import com.tb.serialusbmanager.ui.SerialStatusFormatter;
@@ -77,6 +80,7 @@ public class MainActivity extends AppCompatActivity
     private MaterialButton buttonArduinoInfo;
     private MaterialButton buttonArduinoInstall;
     private MaterialButton buttonArduinoRepair;
+    private MaterialButton buttonArduinoTryCli;
     private @Nullable ArduinoUiCoordinator arduinoCoordinator;
     private @Nullable ArduinoUiCoordinator.ArduinoUiState arduinoUiState;
     private boolean arduinoSyncedAfterRuntimeValid;
@@ -156,6 +160,7 @@ public class MainActivity extends AppCompatActivity
         buttonArduinoInfo = findViewById(R.id.button_arduino_info);
         buttonArduinoInstall = findViewById(R.id.button_arduino_install);
         buttonArduinoRepair = findViewById(R.id.button_arduino_repair);
+        buttonArduinoTryCli = findViewById(R.id.button_arduino_try_cli);
 
         MaterialButton refreshButton = findViewById(R.id.button_refresh);
         refreshButton.setOnClickListener(v -> onManualRefresh());
@@ -173,6 +178,7 @@ public class MainActivity extends AppCompatActivity
         buttonArduinoInfo.setOnClickListener(v -> arduinoCoordinator.requestInfo());
         buttonArduinoInstall.setOnClickListener(v -> confirmArduinoInstall());
         buttonArduinoRepair.setOnClickListener(v -> confirmArduinoRepair());
+        buttonArduinoTryCli.setOnClickListener(v -> showTryArduinoCliDialog());
 
         refreshEnumeration();
     }
@@ -257,13 +263,23 @@ public class MainActivity extends AppCompatActivity
                         state.healthy,
                         state.lastInstallFailed,
                         state.longOpInFlight);
+        boolean showTryCli =
+                ArduinoControlPolicy.showTryArduinoCli(
+                        state.transportReady,
+                        state.probeAnswered,
+                        state.healthy,
+                        state.partialInstall,
+                        state.lastInstallFailed,
+                        state.longOpInFlight);
         buttonArduinoInstall.setVisibility(showInstall ? View.VISIBLE : View.GONE);
         buttonArduinoInfo.setVisibility(showInfo ? View.VISIBLE : View.GONE);
         buttonArduinoRepair.setVisibility(showRepair ? View.VISIBLE : View.GONE);
+        buttonArduinoTryCli.setVisibility(showTryCli ? View.VISIBLE : View.GONE);
         buttonArduinoRepair.setText(R.string.action_update_repair);
         buttonArduinoInfo.setEnabled(canCtl);
         buttonArduinoInstall.setEnabled(canCtl && !state.healthy);
         buttonArduinoRepair.setEnabled(canCtl && showRepair);
+        buttonArduinoTryCli.setEnabled(canCtl && showTryCli);
     }
 
     private void confirmArduinoInstall() {
@@ -312,6 +328,103 @@ public class MainActivity extends AppCompatActivity
             }
         } else {
             arduinoSyncedAfterRuntimeValid = false;
+        }
+    }
+
+    private void showTryArduinoCliDialog() {
+        boolean managerReachable =
+                runtimeUiState != null && runtimeUiState.managerOperational;
+        ManagerStatusIndex manager =
+                runtimeUiState != null
+                        ? runtimeUiState.manager
+                        : ManagerStatusIndex.empty();
+        Set<String> usbPaths =
+                lastEnumeratedUsbPaths != null
+                        ? lastEnumeratedUsbPaths
+                        : Collections.emptySet();
+        long nowMs = System.currentTimeMillis();
+        ArduinoTryCliFormatter.SerialUsbContext situation =
+                ArduinoTryCliFormatter.classify(managerReachable, manager, usbPaths, nowMs);
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (16 * getResources().getDisplayMetrics().density);
+        column.setPadding(pad, pad, pad, pad);
+
+        appendTryCliParagraph(column, getString(R.string.arduino_try_cli_intro));
+        appendTryCliParagraph(
+                column, ArduinoTryCliFormatter.contextMessage(this, situation));
+        appendTryCliParagraph(column, getString(R.string.arduino_try_cli_cmd1_label));
+        appendTryCliMonospaceCommand(column, ArduinoTryCliFormatter.CMD_VERSION);
+        appendTryCliParagraph(column, getString(R.string.arduino_try_cli_cmd2_label));
+        appendTryCliMonospaceCommand(column, ArduinoTryCliFormatter.CMD_BOARD_LIST);
+        appendTryCliParagraph(column, getString(R.string.arduino_try_cli_cmd3_label));
+        appendTryCliMonospaceCommand(column, ArduinoTryCliFormatter.CMD_HELP);
+
+        scroll.addView(column);
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.arduino_try_cli_title)
+                .setView(scroll)
+                .setPositiveButton(R.string.arduino_try_cli_close, null)
+                .setNeutralButton(
+                        R.string.arduino_try_cli_copy_commands,
+                        (d, w) -> copyTryCliCommandsToClipboard())
+                .setNegativeButton(
+                        R.string.arduino_try_cli_open_termux,
+                        (d, w) -> openTermuxForTryCli())
+                .show();
+    }
+
+    private void appendTryCliParagraph(LinearLayout parent, CharSequence text) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        int gap = (int) (8 * getResources().getDisplayMetrics().density);
+        LinearLayout.LayoutParams lp =
+                new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = gap;
+        tv.setLayoutParams(lp);
+        parent.addView(tv);
+    }
+
+    private void appendTryCliMonospaceCommand(LinearLayout parent, String command) {
+        HorizontalScrollView hsv = new HorizontalScrollView(this);
+        hsv.setHorizontalScrollBarEnabled(true);
+        hsv.setFillViewport(true);
+        TextView tv = new TextView(this);
+        tv.setTypeface(Typeface.MONOSPACE);
+        tv.setTextIsSelectable(true);
+        tv.setText(command);
+        int gap = (int) (12 * getResources().getDisplayMetrics().density);
+        LinearLayout.LayoutParams lp =
+                new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = gap;
+        hsv.setLayoutParams(lp);
+        hsv.addView(tv);
+        parent.addView(hsv);
+    }
+
+    private void copyTryCliCommandsToClipboard() {
+        ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        clipboard.setPrimaryClip(
+                ClipData.newPlainText(
+                        "arduino_cli_commands", ArduinoTryCliFormatter.clipboardCommands()));
+        Toast.makeText(this, R.string.arduino_try_cli_commands_copied, Toast.LENGTH_SHORT).show();
+    }
+
+    private void openTermuxForTryCli() {
+        try {
+            if (!ExternalAppLaunch.launchTermux(this)) {
+                Toast.makeText(this, R.string.arduino_try_cli_termux_launch_failed, Toast.LENGTH_LONG)
+                        .show();
+            }
+        } catch (SecurityException e) {
+            Toast.makeText(this, R.string.arduino_try_cli_termux_launch_failed, Toast.LENGTH_LONG)
+                    .show();
         }
     }
 

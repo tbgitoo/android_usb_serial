@@ -16,7 +16,25 @@ import androidx.annotation.Nullable;
  */
 public final class ExternalAppLaunch {
 
+    public static final String TERMUX_PACKAGE = "com.termux";
+
     private ExternalAppLaunch() {
+    }
+
+    /** Ordinary Termux main activity — no RUN_COMMAND, no prefilled shell input. */
+    public static boolean launchTermux(Context context) {
+        return launchPackage(context, TERMUX_PACKAGE);
+    }
+
+    public static boolean launchPackage(Context context, String packageName) {
+        if (packageName == null || packageName.isEmpty()) {
+            return false;
+        }
+        Intent intent = context.getPackageManager().getLaunchIntentForPackage(packageName);
+        if (intent == null) {
+            return false;
+        }
+        return startView(context, intent);
     }
 
     public static boolean startView(Context context, Intent intent) {

@@ -67,4 +67,21 @@ public final class ArduinoControlPolicy {
         }
         return partialInstall || arduinoCliPresent;
     }
+
+    /** Termux handoff when Arduino toolchain probe reports fully verified install. */
+    public static boolean showTryArduinoCli(
+            boolean transportReady,
+            boolean probeAnswered,
+            boolean healthy,
+            boolean partialInstall,
+            boolean lastInstallFailed,
+            boolean longOpInFlight) {
+        if (!transportReady || longOpInFlight) {
+            return false;
+        }
+        if (!probeAnswered || !healthy || partialInstall || lastInstallFailed) {
+            return false;
+        }
+        return true;
+    }
 }

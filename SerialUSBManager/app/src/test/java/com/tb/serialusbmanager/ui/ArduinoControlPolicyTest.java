@@ -27,6 +27,9 @@ public class ArduinoControlPolicyTest {
         assertTrue(
                 ArduinoControlPolicy.showUpdateOrRepair(
                         true, true, true, false, true, false, false));
+        assertTrue(
+                ArduinoControlPolicy.showTryArduinoCli(
+                        true, true, true, false, false, false));
     }
 
     @Test
@@ -38,6 +41,9 @@ public class ArduinoControlPolicyTest {
         assertTrue(
                 ArduinoControlPolicy.showUpdateOrRepair(
                         true, true, true, true, false, false, false));
+        assertFalse(
+                ArduinoControlPolicy.showTryArduinoCli(
+                        true, true, false, true, false, false));
     }
 
     @Test
@@ -47,6 +53,9 @@ public class ArduinoControlPolicyTest {
         assertTrue(
                 ArduinoControlPolicy.showUpdateOrRepair(
                         true, false, false, false, false, true, false));
+        assertFalse(
+                ArduinoControlPolicy.showTryArduinoCli(
+                        true, false, false, false, true, false));
     }
 
     @Test
@@ -63,5 +72,21 @@ public class ArduinoControlPolicyTest {
         assertFalse(
                 ArduinoControlPolicy.showUpdateOrRepair(
                         true, true, true, true, false, true, true));
+        assertFalse(
+                ArduinoControlPolicy.showTryArduinoCli(
+                        true, true, true, false, false, true));
+    }
+
+    @Test
+    public void tryHiddenWhenProbeNotAnsweredOrUnhealthy() {
+        assertFalse(
+                ArduinoControlPolicy.showTryArduinoCli(
+                        true, false, true, false, false, false));
+        assertFalse(
+                ArduinoControlPolicy.showTryArduinoCli(
+                        true, true, false, false, false, false));
+        assertFalse(
+                ArduinoControlPolicy.showTryArduinoCli(
+                        false, true, true, false, false, false));
     }
 }

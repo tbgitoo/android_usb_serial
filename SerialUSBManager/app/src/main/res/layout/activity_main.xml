@@ -238,6 +238,16 @@
                     android:text="@string/action_update_repair"
                     android:visibility="gone"
                     tools:visibility="visible" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/button_arduino_try_cli"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:text="@string/action_arduino_try_cli"
+                    android:visibility="gone"
+                    tools:visibility="visible" />
             </LinearLayout>
         </HorizontalScrollView>
     </LinearLayout>
