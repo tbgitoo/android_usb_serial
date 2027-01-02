@@ -226,11 +226,14 @@ def git_clean_enough(
     repo: str,
     allowed_untracked_prefixes: Optional[List[str]] = None,
 ) -> bool:
-    """Permit known generated files, but reject other checkout changes."""
-    allowed = set(allowed_untracked_prefixes or [])
+    """Allow known I6 patch/build artifacts; reject unexpected changes."""
+    name = os.path.basename(os.path.normpath(repo))
 
-    if os.path.basename(os.path.normpath(repo)) == "arduino-cli":
-        allowed.update({
+    allowed_untracked = set(allowed_untracked_prefixes or [])
+    allowed_modified = set()
+
+    if name == "arduino-cli":
+        allowed_untracked.update({
             "inventory.yaml",
             "library_index.json",
             "library_index.json.sig",
@@ -238,11 +241,28 @@ def git_clean_enough(
             "package_index.json.sig",
         })
 
+    elif name == "serial-discovery":
+        allowed_modified.add("sync/sync_linux.go")
+        allowed_untracked.update({
+            "sync/manager_ipc_android.go",
+            "sync/sync_android.go",
+            "sync/sync_android_test.go",
+        })
+
+    elif name == "ctags":
+        allowed_modified.add("configure.ac")
+        allowed_untracked.add("configure.ac.orig")
+
     for ln in git_porcelain(repo):
-        if ln.startswith("?? "):
-            path = ln[3:].strip()
-            if path in allowed:
-                continue
+        status = ln[:2]
+        path = ln[3:].strip()
+
+        if status == "??" and path in allowed_untracked:
+            continue
+
+        if status in (" M", "M ") and path in allowed_modified:
+            continue
+
         return False
 
     return True
