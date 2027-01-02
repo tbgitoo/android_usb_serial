@@ -40,6 +40,109 @@ class I6ArduinoTests(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    def test_shell_environment_create_and_idempotence(self):
+        ri6 = load_i6()
+
+        with mock.patch.dict(os.environ, self.environ, clear=False):
+            p = ri6.paths()
+            bashrc = os.path.join(self.home, ".bashrc")
+
+            result1 = ri6.ensure_arduino_shell_environment(p)
+            self.assertEqual(result1["status"], "created")
+
+            with open(bashrc, encoding="utf-8") as f:
+                first = f.read()
+
+            self.assertIn(
+                'export ARDUINO_CONFIG_FILE="$HOME/.config/arduino-cli/arduino-cli.yaml"',
+                first,
+            )
+            self.assertIn(
+                'export PATH="$HOME/.local/bin:$PATH"',
+                first,
+            )
+
+            result2 = ri6.ensure_arduino_shell_environment(p)
+            self.assertEqual(result2["status"], "unchanged")
+
+            with open(bashrc, encoding="utf-8") as f:
+                second = f.read()
+
+            self.assertEqual(first, second)
+            self.assertEqual(
+                second.count(ri6.SHELL_BLOCK_BEGIN), 1
+            )
+            self.assertEqual(
+                second.count(ri6.SHELL_BLOCK_END), 1
+            )
+
+
+    def test_shell_environment_preserves_user_content(self):
+        ri6 = load_i6()
+
+        with mock.patch.dict(os.environ, self.environ, clear=False):
+            p = ri6.paths()
+            bashrc = os.path.join(self.home, ".bashrc")
+
+            original = (
+                "# User configuration\n"
+                "alias ll='ls -la'\n"
+                'export PATH="$HOME/custom/bin:$PATH"\n'
+            )
+
+            with open(bashrc, "w", encoding="utf-8") as f:
+                f.write(original)
+
+            os.chmod(bashrc, 0o640)
+
+            result = ri6.ensure_arduino_shell_environment(p)
+            self.assertEqual(result["status"], "updated")
+
+            with open(bashrc, encoding="utf-8") as f:
+                updated = f.read()
+
+            self.assertTrue(updated.startswith(original))
+            self.assertIn(ri6.SHELL_BLOCK_BEGIN, updated)
+            self.assertEqual(os.stat(bashrc).st_mode & 0o777, 0o640)
+
+            result2 = ri6.ensure_arduino_shell_environment(p)
+            self.assertEqual(result2["status"], "unchanged")
+
+    def test_shell_environment_rejects_unsafe_files(self):
+        ri6 = load_i6()
+
+        with mock.patch.dict(os.environ, self.environ, clear=False):
+            p = ri6.paths()
+            bashrc = os.path.join(self.home, ".bashrc")
+
+            # Symlink must not be followed or replaced.
+            target = os.path.join(self.home, "user-config")
+            with open(target, "w", encoding="utf-8") as f:
+                f.write("# Keep this\n")
+            os.symlink(target, bashrc)
+
+            result = ri6.ensure_arduino_shell_environment(p)
+            self.assertEqual(result["status"], "skipped")
+            self.assertEqual(result["reason"], "bashrc_is_symlink")
+
+            with open(target, encoding="utf-8") as f:
+                self.assertEqual(f.read(), "# Keep this\n")
+
+            os.unlink(bashrc)
+
+            # Malformed managed block must not be modified.
+            malformed = ri6.SHELL_BLOCK_BEGIN + "\n# incomplete\n"
+            with open(bashrc, "w", encoding="utf-8") as f:
+                f.write(malformed)
+
+            result2 = ri6.ensure_arduino_shell_environment(p)
+            self.assertEqual(result2["status"], "skipped")
+            self.assertEqual(result2["reason"], "ambiguous_managed_block")
+
+            with open(bashrc, encoding="utf-8") as f:
+                self.assertEqual(f.read(), malformed)
+
+
     def test_pin_metadata_paths(self):
         ri6 = load_i6()
         with mock.patch.dict(os.environ, self.environ, clear=False):
@@ -226,6 +329,8 @@ class I6ArduinoTests(unittest.TestCase):
             ):
                 ok, result = ri6.install_or_repair(p, repair=False, op_cb=cb)
             self.assertTrue(ok, result)
+            self.assertIn("shell_setup", result)
+            self.assertEqual(result["shell_setup"]["status"], "created")
             self.assertTrue(
                 result.get("manifest_backfilled") or result.get("already_satisfied")
             )
@@ -233,6 +338,66 @@ class I6ArduinoTests(unittest.TestCase):
             probe = ri6.probe_result(p)
             self.assertTrue(probe["manifest_present"])
             self.assertTrue(probe["healthy"])
+            # Exercise repair=True with a missing manifest.
+            os.unlink(p["manifest"])
+            os.unlink(os.path.join(self.home, ".bashrc"))
+
+            with mock.patch.object(
+                ri6, "ensure_arduino_termux_packages", return_value=(True, {})
+            ):
+                ok2, result2 = ri6.install_or_repair(
+                    p, repair=True, op_cb=cb
+                )
+
+            self.assertTrue(ok2, result2)
+            self.assertTrue(result2.get("manifest_backfilled"))
+            self.assertTrue(result2.get("repair"))
+            self.assertEqual(result2["shell_setup"]["status"], "created")
+
+    def test_shell_setup_after_fresh_install(self):
+        ri6 = load_i6()
+
+        with mock.patch.dict(os.environ, self.environ, clear=False):
+            p = ri6.paths()
+
+            lib_patches = os.path.join(p["serialusb_lib"], "patches")
+            os.makedirs(lib_patches, exist_ok=True)
+
+            for name in (
+                "serial-discovery-v1.5.2-android.patch",
+                "ctags-5.8-arduino12-android.patch",
+            ):
+                shutil.copy(
+                    self.patches / name,
+                    os.path.join(lib_patches, name),
+                )
+
+            def fake_build(p, comp, pin, staged_bin, op_cb):
+                os.makedirs(os.path.dirname(staged_bin), exist_ok=True)
+                with open(staged_bin, "wb") as f:
+                    f.write(b"\x7fELF")
+                os.chmod(staged_bin, 0o755)
+
+            with mock.patch.object(
+                ri6, "ensure_arduino_termux_packages",
+                return_value=(True, {}),
+            ), mock.patch.object(
+                ri6, "build_component",
+                side_effect=fake_build,
+            ):
+                ok, result = ri6.install_or_repair(
+                    p, repair=False, op_cb=lambda *_: None
+                )
+
+            self.assertTrue(ok, result)
+            self.assertTrue(result.get("installed"))
+            self.assertEqual(result["shell_setup"]["status"], "created")
+            self.assertTrue(
+                os.path.isfile(os.path.join(self.home, ".bashrc"))
+            )
+            self.assertTrue(os.path.isfile(p["manifest"]))
+
+
 
     def test_probe_healthy_requires_manifest(self):
         ri6 = load_i6()
