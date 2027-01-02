@@ -8,7 +8,7 @@ readonly EXPECTED_MAIN_PY_SHA256="402ce47aff9ebbce37475f617b37c5ecb606bfbf0c3450
 readonly EXPECTED_PROVISION_PY_SHA256="c526d6d6c55a053ad8b76a0349162f3dce5ede92136c13ea153dc9c2e01074c9"
 readonly EXPECTED_I6_PY_SHA256="0b1285482030dcaa7759ffd7ce0ee563c4c0e2055b1df50b6b1b5764bd073eed"
 readonly EXPECTED_ARDUINO_PIN_JSON_SHA256="d422045e5d27ec365861d41ca4153da15e6c4967ee0622041fd8de14cf67174b"
-readonly EXPECTED_PIN_JSON_SHA256="5f1dbc026d1d0ce39c10f4151e51542a23b59f2267e8ba30218cdf193d744d6c"
+readonly EXPECTED_PIN_JSON_SHA256="77e21375f3a8e2ff9b7b09382fa676b71962dc50bd9b397d5b4d8755983aa20f"
 readonly LIB_DIR="${HOME}/.local/lib/serialusb"
 readonly CTL_PATH="${LIB_DIR}/serialusb-runtimectl"
 readonly I1_ROOT="${HOME}/.android_usb_serial/i1-bootstrap"
@@ -143,7 +143,7 @@ ewogICJzY2hlbWFfdmVyc2lvbiI6IDEsCiAgInJ1bnRpbWVjdGxfYXJkdWlub192ZXJzaW9uIjogImk2
     local pin_dest="${LIB_DIR}/runtime_source_pin.json"
     tmp="${pin_dest}.staging.$$"
     base64 -d >"$tmp" <<'@@I1_PIN_JSON_B64@@'
-ewogICJzY2hlbWFfdmVyc2lvbiI6IDEsCiAgInJlbW90ZV91cmwiOiAiaHR0cHM6Ly9naXRodWIuY29tL3RiZ2l0b28vYW5kcm9pZF91c2Jfc2VyaWFsIiwKICAiY29tbWl0IjogImMzZTBiNDQ0YmMzNGM5NDQ1OTFhMDVkYmY0ZTIwNTJiNTM2MDc0NWQiLAogICJydW50aW1lY3RsX3ZlcnNpb24iOiAiaTMtMC4xLjAiLAogICJidWlsZF9jb25maWdfaWQiOiAidGVybXV4LWFhcmNoNjQtY2xhbmciCn0=
+ewogICJzY2hlbWFfdmVyc2lvbiI6IDEsCiAgInJlbW90ZV91cmwiOiAiaHR0cHM6Ly9naXRodWIuY29tL3RiZ2l0b28vYW5kcm9pZF91c2Jfc2VyaWFsIiwKICAiY29tbWl0IjogImRlZTFmODIxYmMxMDY1NjNkYTFmZmQxMDQ0ZTcxNWJkYjQ1NWI0YTIiLAogICJydW50aW1lY3RsX3ZlcnNpb24iOiAiaTMtMC4xLjAiLAogICJidWlsZF9jb25maWdfaWQiOiAidGVybXV4LWFhcmNoNjQtY2xhbmciCn0K
 @@I1_PIN_JSON_B64@@
     local pin_sha
     pin_sha="$(sha256_file "$tmp")"
