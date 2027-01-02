@@ -84,6 +84,87 @@ def atomic_write_json(path: str, doc: dict, mode: int = 0o600) -> None:
                 pass
 
 
+SHELL_BLOCK_BEGIN = "# BEGIN SerialUSBManager Arduino CLI"
+SHELL_BLOCK_END = "# END SerialUSBManager Arduino CLI"
+
+SHELL_BLOCK = """\
+# BEGIN SerialUSBManager Arduino CLI
+export ARDUINO_CONFIG_FILE="$HOME/.config/arduino-cli/arduino-cli.yaml"
+
+case ":$PATH:" in
+    *":$HOME/.local/bin:"*) ;;
+    *) export PATH="$HOME/.local/bin:$PATH" ;;
+esac
+# END SerialUSBManager Arduino CLI
+"""
+
+
+def ensure_arduino_shell_environment(p: Dict[str, str]) -> dict:
+    """Best-effort interactive Bash setup; never required for native tooling."""
+    bashrc = os.path.join(p["home"], ".bashrc")
+
+    try:
+        if os.path.islink(bashrc):
+            return {
+                "status": "skipped",
+                "reason": "bashrc_is_symlink",
+            }
+
+        if os.path.exists(bashrc):
+            with open(bashrc, "r", encoding="utf-8") as f:
+                original = f.read()
+            mode = os.stat(bashrc).st_mode & 0o777
+        else:
+            original = ""
+            mode = 0o600
+
+        begin_count = original.count(SHELL_BLOCK_BEGIN)
+        end_count = original.count(SHELL_BLOCK_END)
+
+        if begin_count != end_count or begin_count > 1:
+            return {
+                "status": "skipped",
+                "reason": "ambiguous_managed_block",
+            }
+
+        if begin_count == 1:
+            start = original.index(SHELL_BLOCK_BEGIN)
+            end = original.index(SHELL_BLOCK_END) + len(SHELL_BLOCK_END)
+
+            updated = original[:start] + SHELL_BLOCK.rstrip("\n") + original[end:]
+        else:
+            separator = "" if not original else (
+                "\n" if original.endswith("\n") else "\n\n"
+            )
+            updated = original + separator + SHELL_BLOCK
+
+        if updated == original:
+            return {"status": "unchanged", "path": bashrc}
+
+        fd, tmp = tempfile.mkstemp(
+            prefix=".bashrc.", dir=p["home"]
+        )
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(updated)
+            os.chmod(tmp, mode)
+            os.replace(tmp, bashrc)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+
+        return {
+            "status": "updated" if original else "created",
+            "path": bashrc,
+        }
+
+    except (OSError, UnicodeError) as e:
+        return {
+            "status": "skipped",
+            "reason": str(e),
+        }
+
+
 def load_pin() -> dict:
     script_dir = os.path.dirname(os.path.abspath(__file__))
     for candidate in (
@@ -774,16 +855,20 @@ def install_or_repair(
         if not errors_strict:
             _, ver_body = verify_result(p, strict_manifest=True)
             if not repair:
+                shell_setup = ensure_arduino_shell_environment(p)
                 return True, {
                     "already_satisfied": True,
+                    "shell_setup": shell_setup,
                     "verify": ver_body,
                     "manifest_backfilled": manifest_backfilled,
                     "manifest_path": p["manifest"],
                     "note": "Arduino toolchain matches pins and manifest",
                 }
             if manifest_backfilled:
+                shell_setup = ensure_arduino_shell_environment(p)
                 return True, {
                     "repair": True,
+                    "shell_setup": shell_setup,
                     "manifest_backfilled": True,
                     "verify": ver_body,
                     "manifest_path": p["manifest"],
@@ -872,8 +957,10 @@ def install_or_repair(
             return False, {"code": "post_install_verify_failed", "verify": ver2}
         write_arduino_manifest(p, pin)
         op_cb("manifest_write", {"path": p["manifest"], "phase": "install"})
+        shell_setup = ensure_arduino_shell_environment(p)
         return True, {
             "installed": True,
+            "shell_setup": shell_setup,
             "repair": repair,
             "verify": ver2,
             "manifest_path": p["manifest"],
